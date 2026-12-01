@@ -21,17 +21,25 @@
       ansible.builtin.command: pcs resource config --output-format=json
       register: ha_engine_pcs_config
       changed_when: false
+      check_mode: false
       run_once: true
 
+    # In check mode, the primitives the engine would have created in this
+    # run count too (ha_engine_check_created, check mode only).
     - name: Set_fact █ Find Pacemaker primitives managing {{ ha_engine_restart_service }}
+      vars:
+        _unit_re: "{{ ha_engine_restart_service | regex_replace('\\.service$', '') }}(?:\\.service)?$"
       ansible.builtin.set_fact:
         ha_engine_pcs_resources: >-
           {{
-            (ha_engine_pcs_config.stdout | default('{}', true) | from_json).primitives | default([]) |
-            selectattr('agent_name', 'defined') |
-            selectattr('agent_name.type', 'defined') |
-            selectattr('agent_name.type', 'match', '^' ~ (ha_engine_restart_service | regex_replace('\.service$', '')) ~ '(?:\.service)?$') |
-            map(attribute='id') | list
+            ((ha_engine_pcs_config.stdout | default('{}', true) | from_json).primitives | default([]) |
+             selectattr('agent_name', 'defined') |
+             selectattr('agent_name.type', 'defined') |
+             selectattr('agent_name.type', 'match', '^' ~ _unit_re) |
+             map(attribute='id') | list)
+            + (ha_engine_check_created | default([]) |
+               selectattr('agent', 'match', '^systemd:' ~ _unit_re) |
+               map(attribute='id') | list)
           }}
       run_once: true
 
@@ -50,3 +58,12 @@
       run_once: true
       changed_when: true
       loop: "{{ ha_engine_pcs_resources }}"
+      when: not ansible_check_mode
+
+    - name: Debug █ Check mode, would restart Pacemaker resource
+      ansible.builtin.debug:
+        msg: pcs resource restart {{ item }} --wait={{ ha_engine_restart_timeout | int }}
+      run_once: true
+      changed_when: true
+      loop: "{{ ha_engine_pcs_resources }}"
+      when: ansible_check_mode

@@ -23,6 +23,8 @@ register them in the live cluster:
   differ from the declaration;
 - the run blocks until every declared member reports `Started`.
 
+The role supports check mode (see [Check mode](#check-mode)).
+
 ## Usage
 
 Call it from the service role (do not call it directly from a playbook),
@@ -50,6 +52,65 @@ options are applied:
 | `ha_engine_cluster_group` | no | Inventory group of the HA management nodes; only its first host (the cluster writer) registers. Default `ha_management`. |
 | `ha_engine_restart_services` | no | Units the engine may restart after drift, through the generic handlers `Restart service <unit>` (see below), which the role loads itself. Defaults to the units of the `systemd:<unit>` resources of `ha_engine_declaration`. When set, it can list any unit, in any group or outside the declaration (see [Restart after drift](#restart-after-drift)); `[]` = no restart by the engine. |
 | `ha_engine_restart_handler` | no | Handler name, or list of handler names, always notified after drift, in addition to the engine's own selection. Default `[]`. Use it to force a restart pacemaker would not do (e.g. `Restart service grafana-db`), or for a custom handler; a custom handler must restart the service through `pcs resource restart` when pacemaker owns it. |
+
+### Output
+
+| Variable | Description |
+|---|---|
+| `ha_engine_commands` | pcs commands of the last registration on the cluster writer, in execution order (the commands that would run, in check mode). `[]` when nothing had to change. Not updated when the registration is skipped. |
+
+### Check mode
+
+With `ansible-playbook --check`, the engine reads the cluster as usual
+(the read-only `pcs` and `cibadmin` probes run with `check_mode: false`)
+but writes nothing:
+
+- every pcs command it would run (member creation, constraint deletion and
+  creation, `pcs resource update`) is reported as a changed
+  "Check mode | Would run" task, and listed in `ha_engine_commands`;
+- the restart handlers are notified as in a real run; the Pacemaker restart
+  is reported as "would restart", and the systemd restart uses the check
+  mode of the `service` module;
+- "Wait for declared members to start" is skipped.
+
+The members that a check run would create are remembered for the rest of
+the run: a later entry or role that joins them (`after`), or a handler
+that restarts them, finds them as if they existed.
+
+Only `--check` enables it: Ansible does not set `ansible_check_mode` for
+`check_mode: true` on a task or on `include_role` (`apply`), so do not use
+those to dry-run the engine.
+
+### Diff mode
+
+With `--diff` (in a real run, or with `--check` for a dry run), a
+"Diff mode | Changes to the CIB" task shows, for each entry, what the run
+changes, before (live) and after (declared):
+
+```text
+--- CIB (live)
++++ CIB (declared)
+@@ resource b @@
+- (absent)
++ b systemd:foo --group g1 --after a
+@@ colocation g1 with other @@
+- score=100
++ score=200
+@@ options of a @@
+- fake=0
++ fake=1
+```
+
+- resources: `(absent)`, then the arguments of `pcs resource create`;
+- constraints: the compared attributes, as stored in the CIB (pacemaker's
+  default when the attribute is absent; `avoids <node>=<score>` is stored
+  as `score=-<score>`);
+- options: the live values of the drifted options (`(unset)` when none),
+  then the declared ones. Undeclared live options are not shown, since
+  they are never changed.
+
+It is printed by a `debug` task: Ansible does not show it as a native diff,
+and it is computed from the probes, before any change.
 
 ### Constraints
 

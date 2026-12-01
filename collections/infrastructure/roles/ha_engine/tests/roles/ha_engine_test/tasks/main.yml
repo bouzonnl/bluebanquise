@@ -30,6 +30,14 @@
   ansible.builtin.meta: end_host
   when: ha_engine_test_phase == 'cleanup'
 
+# The CIB reads run in check mode too (check_mode: false): read-only.
+- name: Command █ Read the CIB before the run
+  ansible.builtin.command:
+    cmd: cibadmin --query
+  register: ha_engine_test_first
+  changed_when: false
+  check_mode: false
+
 - name: Include_role █ Run ha_engine ({{ ha_engine_test_phase }})
   ansible.builtin.include_role:
     name: bluebanquise.infrastructure.ha_engine
@@ -37,11 +45,16 @@
     ha_engine_declaration: "{{ ha_engine_test_declaration }}"
     ha_engine_owner: ha_engine_test
 
+- name: Debug █ pcs commands of the run (would-be commands in check mode)
+  ansible.builtin.debug:
+    var: ha_engine_commands
+
 - name: Command █ Read the constraints of the CIB
   ansible.builtin.command:
     cmd: cibadmin --query --scope constraints
   register: ha_engine_test_cons
   changed_when: false
+  check_mode: false
 
 - name: Debug █ Constraints of the test groups
   ansible.builtin.debug:
@@ -76,11 +89,47 @@
   loop: "{{ ha_engine_test_expected }}"
   loop_control:
     label: "{{ item.tag }} {{ item.match | to_json }}"
+  register: ha_engine_test_state
+  # Check mode: the CIB is still the one before the run, a mismatch only
+  # means there is something to do (checked below).
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Check mode: nothing written, and something planned exactly when the CIB
+# does not match the phase yet.
+- name: Block █ Check the check mode
+  when: ansible_check_mode
+  block:
+    - name: Command █ Read the CIB after the check run
+      ansible.builtin.command:
+        cmd: cibadmin --query
+      register: ha_engine_test_last
+      changed_when: false
+      check_mode: false
+
+    - name: Assert █ The check run planned the right changes and wrote nothing
+      vars:
+        _re: '\b(admin_epoch|epoch)="([0-9]+)"'
+        _before: "{{ ha_engine_test_first.stdout | regex_search('<cib [^>]*') | regex_findall(_re) }}"
+        _after: "{{ ha_engine_test_last.stdout | regex_search('<cib [^>]*') | regex_findall(_re) }}"
+        _applied: "{{ ha_engine_test_state is not failed }}"
+      ansible.builtin.assert:
+        that:
+          - _before | length > 0
+          - _before == _after
+          - (ha_engine_commands | length == 0) == (_applied | bool)
+        fail_msg: >-
+          CIB {{ _before }} -> {{ _after }}, phase already applied: {{ _applied }},
+          planned: {{ ha_engine_commands | to_json }}
+        success_msg: >-
+          CIB {{ _after }} unchanged, {{ ha_engine_commands | length }} command(s)
+          planned (phase already applied: {{ _applied }})
 
 # The CIB epoch increments on every configuration change: a second run of
 # the engine with the same declaration must leave it unchanged.
 - name: Block █ Check the engine is idempotent
-  when: ha_engine_test_check_idempotence | bool
+  when:
+    - ha_engine_test_check_idempotence | bool
+    - not ansible_check_mode
   block:
     - name: Command █ Read the CIB before the second run
       ansible.builtin.command:
@@ -110,5 +159,8 @@
         that:
           - _before | length > 0
           - _before == _after
-        fail_msg: "The second run changed the CIB configuration: {{ _before }} -> {{ _after }}"
-        success_msg: "Idempotent: CIB {{ _after }} unchanged by the second run"
+          - ha_engine_commands | length == 0
+        fail_msg: >-
+          The second run changed the CIB configuration: {{ _before }} -> {{ _after }},
+          commands: {{ ha_engine_commands | to_json }}
+        success_msg: "Idempotent: CIB {{ _after }} unchanged by the second run, no pcs command"

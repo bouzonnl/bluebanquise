@@ -10,6 +10,11 @@
     - ha_engine_declaration | default([], true) | length > 0
     - inventory_hostname == (groups[ha_engine_cluster_group] | default([]) | first | default(''))
   block:
+    # pcs commands of this registration (would-be commands in check mode).
+    - name: HA | {{ ha_engine_owner }} | Reset the list of pcs commands  # noqa: name[template]
+      ansible.builtin.set_fact:
+        ha_engine_commands: []
+
     - name: HA | {{ ha_engine_owner }} | Validate declaration  # noqa: name[template]
       vars:
         _decl: "{{ ha_engine_declaration | default([]) }}"

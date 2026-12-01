@@ -6,6 +6,13 @@
 #   ansible-playbook <this file> -e ha_engine_test_phase=create   # back
 #   ansible-playbook <this file> -e ha_engine_test_phase=cleanup
 #
+# Add --check to any create or modify run to test the check mode: the CIB
+# must stay unchanged, and pcs commands must be planned exactly when the
+# CIB does not match the phase yet (e.g. "create --check" on a clean
+# cluster, then "modify --check" after create). In check mode the expected
+# constraint checks are reported as ignored errors when the phase is not
+# applied yet.
+#
 # Runs on the first ha_management node (the cluster writer). Override the
 # pacemaker node names with -e '{"ha_engine_test_nodes": ["n1", "n2"]}'.
 - name: Test ha_engine constraints

@@ -1,4 +1,7 @@
 ---
+# Probes and comparisons first (read-only, run in check mode too), then one
+# plan of every pcs command to run (ha_engine_plan), then the writes: in
+# check mode the plan is reported as changes and nothing is written.
 - name: "HA | {{ ha_engine_owner }} | Register '{{ ha_entry.group | default('(ungrouped)') }}'"  # noqa: name[template]
   become: true
   block:
@@ -11,6 +14,7 @@
         ha_engine_diff: {}
         ha_engine_constraints: []
         ha_engine_cons_state: []
+        ha_engine_plan: []
 
     # Joiner only: prove the declared join points are already in the group.
     - name: HA | {{ ha_engine_owner }} | Probe group members  # noqa: name[template]
@@ -19,15 +23,21 @@
       register: ha_engine_grp_raw
       changed_when: false
       failed_when: ha_engine_grp_raw.rc not in [0, 1]
+      check_mode: false
       when: ha_engine_after | length > 0
 
+    # In check mode, the members an earlier entry or role of this run would
+    # have created count as present.
     - name: HA | {{ ha_engine_owner }} | Extract this group's members  # noqa: name[template]
       ansible.builtin.set_fact:
         ha_engine_present: >-
           {{ (ha_engine_grp_raw.stdout_lines | default([])
               | select('search', '^\s*' ~ ha_engine_group ~ ':')
               | map('regex_replace', '^[^:]*:\s*', '')
-              | list | first | default('')).split() }}
+              | list | first | default('')).split()
+             + (ha_engine_check_created | default([])
+                | selectattr('group', 'equalto', ha_engine_group)
+                | map(attribute='id') | list) }}
       when: ha_engine_after | length > 0
 
     - name: HA | {{ ha_engine_owner }} | Require declared join points to already be in HA  # noqa: name[template]
@@ -44,18 +54,34 @@
           Run the owner role first.
       when: ha_engine_after | length > 0
 
+    # Each member is created after its predecessor (the first one after the
+    # last join point): ha_engine_members holds the predecessors at each step.
     - name: "HA | {{ ha_engine_owner }} | Build members (ha_resources.yml-style: id/type/arguments[/append])"  # noqa: name[template]
+      vars:
+        _agent: "{{ item.type if ':' in item.type else 'ocf:heartbeat:' ~ item.type }}"
+        _options: >-
+          {{ (item.arguments | default(''))
+             | regex_findall('[A-Za-z_][A-Za-z0-9_]*=[^ ]+')
+             | map('replace', "'", '')
+             | map('replace', '"', '')
+             | unique | list }}
+        _anchor: >-
+          {{ (ha_engine_members | last).id if ha_engine_members | length > 0
+             else (ha_engine_after | last | default('')) }}
       ansible.builtin.set_fact:
         ha_engine_members: >-
           {{ ha_engine_members
              + [ { 'id': item.id,
-                   'agent': item.type if ':' in item.type else 'ocf:heartbeat:' ~ item.type,
-                   'options': (item.arguments | default(''))
-                              | regex_findall('[A-Za-z_][A-Za-z0-9_]*=[^ ]+')
-                              | map('replace', "'", '')
-                              | map('replace', '"', '')
-                              | unique | list,
-                   'append': item.append | default('') } ] }}
+                   'agent': _agent,
+                   'options': _options,
+                   'append': item.append | default(''),
+                   'create': (['pcs resource create', item.id, _agent] + _options
+                              + [item.append | default('')]
+                              + (['--group', ha_engine_group]
+                                 if ha_engine_group | length > 0 else [])
+                              + (['--after', _anchor]
+                                 if ha_engine_group | length > 0 and _anchor | length > 0 else []))
+                             | select | join(' ') } ] }}
       loop: "{{ ha_entry.resources }}"
       loop_control:
         label: "{{ item.id | default('?') }}"
@@ -69,28 +95,7 @@
       register: ha_engine_probe
       changed_when: false
       failed_when: ha_engine_probe.rc not in [0, 1]        # rc=1 => create it
-
-    - name: HA | {{ ha_engine_owner }} | Create missing members, each positioned after its predecessor  # noqa: name[template]
-      vars:
-        _anchor: >-
-          {{ (ha_engine_after | last) if (loop_index0 | int) == 0 and ha_engine_after | length > 0
-             else (ha_engine_members[(loop_index0 | int) - 1].id if (loop_index0 | int) > 0 else '') }}
-      ansible.builtin.command:
-        cmd: >-
-          pcs resource create {{ item.id }} {{ item.agent }} {{ item.options | join(' ') }}
-          {{ item.append | default('') }}
-          {{ '--group ' ~ ha_engine_group if ha_engine_group | length > 0 else '' }}
-          {{ ' --after ' ~ _anchor
-             if ha_engine_group | length > 0 and _anchor | length > 0 else '' }}
-      loop: "{{ ha_engine_members }}"
-      loop_control:
-        index_var: loop_index0
-        label: "{{ item.id }}"
-      when: (ha_engine_probe.results | zip(ha_engine_members) | selectattr('1.id', 'equalto', item.id)
-             | map(attribute='0.rc') | first) == 1
-      changed_when: true
-      # predecessor always exists here: the join-point assert guaranteed the
-      # anchor, earlier members were created earlier in this sequential loop
+      check_mode: false
 
     # Constraints (order, colocations, locations).
     # Each one is identified in the CIB by its resources (not by its id), and
@@ -105,6 +110,7 @@
       ansible.builtin.set_fact:
         ha_engine_constraints: >-
           {{ ha_engine_constraints + [ {
+               'object': 'order ' ~ item.start_after ~ ' then ' ~ ha_engine_group,
                'label': 'order ' ~ item.start_after ~ ' then ' ~ ha_engine_group ~ ' kind=' ~ _kind
                         ~ ((' symmetrical=' ~ _sym) if _sym | length > 0 else ''),
                'xpath': '//rsc_order[@first="' ~ item.start_after ~ '" and @then="' ~ ha_engine_group ~ '"]',
@@ -124,6 +130,7 @@
       ansible.builtin.set_fact:
         ha_engine_constraints: >-
           {{ ha_engine_constraints + [ {
+               'object': 'colocation ' ~ ha_engine_group ~ ' with ' ~ item.with,
                'label': 'colocation ' ~ ha_engine_group ~ ' with ' ~ item.with ~ ' score=' ~ _score,
                'xpath': '//rsc_colocation[@rsc="' ~ ha_engine_group ~ '" and @with-rsc="' ~ item.with ~ '"]',
                'want': {'score': _score},
@@ -145,6 +152,7 @@
       ansible.builtin.set_fact:
         ha_engine_constraints: >-
           {{ ha_engine_constraints + [ {
+               'object': 'location ' ~ ha_engine_group ~ ' on ' ~ item.1,
                'label': 'location ' ~ ha_engine_group ~ ' ' ~ item.0.type ~ ' ' ~ item.1 ~ '=' ~ _score,
                'xpath': '//rsc_location[@rsc="' ~ ha_engine_group ~ '" and @node="' ~ item.1 ~ '"]',
                'want': {'score': _cib_score},
@@ -164,6 +172,7 @@
       register: ha_engine_cons_probe
       changed_when: false
       failed_when: ha_engine_cons_probe.rc not in [0, 6, 105]   # 6/105 => not in the CIB
+      check_mode: false
 
     - name: HA | {{ ha_engine_owner }} | Compare declared constraints with the CIB  # noqa: name[template]
       vars:
@@ -174,37 +183,21 @@
           if live | string != v | string %}{% set ns.ok = false %}{% endif %}{% endfor %}{{ ns.ok }}
         _ids: >-
           {{ item.1.stdout | regex_findall(' id="([^"]+)"') }}
+        _live_json: >-
+          {% set ns = namespace(d={}) %}{% for k in item.0.want %}{%
+          set m = item.1.stdout | regex_search(k ~ '="([^"]*)"', '\\1') %}{%
+          set ns.d = ns.d | combine({k: (m | first) if m else (item.0.defaults[k] | default(''))}) %}{%
+          endfor %}{{ ns.d | to_json }}
       ansible.builtin.set_fact:
         ha_engine_cons_state: >-
           {{ ha_engine_cons_state + [ item.0 | combine({
                'present': item.1.rc == 0,
                'match': item.1.rc == 0 and _match | bool,
-               'ids': _ids if item.1.rc == 0 else [] }) ] }}
+               'ids': _ids if item.1.rc == 0 else [],
+               'live': (_live_json | from_json) if item.1.rc == 0 else {} }) ] }}
       loop: "{{ ha_engine_constraints | zip(ha_engine_cons_probe.results) | list }}"
       loop_control:
         label: "{{ item.0.label }}"
-
-    - name: HA | {{ ha_engine_owner }} | Delete constraints that differ from the declaration  # noqa: name[template]
-      ansible.builtin.command:
-        cmd: pcs constraint delete {{ item.1 }}
-      loop: "{{ ha_engine_cons_state | selectattr('present') | rejectattr('match') | subelements('ids') }}"
-      loop_control:
-        label: "{{ item.0.label }} (was {{ item.1 }})"
-      changed_when: true
-
-    - name: HA | {{ ha_engine_owner }} | Create missing or differing constraints  # noqa: name[template]
-      ansible.builtin.command:
-        cmd: "{{ item.cmd }}"
-      loop: "{{ ha_engine_cons_state | rejectattr('match') | list }}"
-      loop_control:
-        label: "{{ item.label }}"
-      register: ha_engine_cons_create
-      changed_when: ha_engine_cons_create.rc == 0
-      # "already exists": an equivalent constraint pcs recognizes but the
-      # probe did not (e.g. a resource set), kept as is, like the pcs role.
-      failed_when:
-        - ha_engine_cons_create.rc != 0
-        - "'already exists' not in ha_engine_cons_create.stderr"
 
     - name: HA | {{ ha_engine_owner }} | Diff declared vs live options (from pcs JSON config)  # noqa: name[template]
       vars:
@@ -219,7 +212,8 @@
           {{ ha_engine_diff | combine({
             item.0.id: {
               'missing': item.0.options | difference(_live),
-              'extra': _live | difference(item.0.options) } }) }}
+              'extra': _live | difference(item.0.options),
+              'live': _live } }) }}
       loop: "{{ ha_engine_members | zip(ha_engine_probe.results) | list }}"
       loop_control:
         label: "{{ item.0.id }}"
@@ -257,15 +251,136 @@
       ansible.builtin.set_fact:
         ha_engine_notify: "{{ (_generic + _extra) | unique | list }}"
 
+    # Every write of this entry, in execution order: create the missing
+    # members (the group with its first one), delete the differing
+    # constraints, create the missing or differing ones, apply the drifted
+    # options.
+    - name: HA | {{ ha_engine_owner }} | Plan the pcs commands  # noqa: name[template]
+      vars:
+        _plan_json: >-
+          {% set ns = namespace(p=[]) %}{%
+          for m, r in ha_engine_members | zip(ha_engine_probe.results) if r.rc == 1 %}{%
+            set ns.p = ns.p + [{'step': 'create', 'label': m.id, 'cmd': m.create}] %}{%
+          endfor %}{%
+          for c in ha_engine_cons_state | selectattr('present') | rejectattr('match') %}{%
+            for i in c.ids %}{%
+              set ns.p = ns.p + [{'step': 'delete', 'label': c.label ~ ' (was ' ~ i ~ ')',
+                                  'cmd': 'pcs constraint delete ' ~ i}] %}{%
+            endfor %}{%
+          endfor %}{%
+          for c in ha_engine_cons_state | rejectattr('match') %}{%
+            set ns.p = ns.p + [{'step': 'constraint', 'label': c.label, 'cmd': c.cmd}] %}{%
+          endfor %}{%
+          for k, v in ha_engine_diff.items() if v.missing | length > 0 %}{%
+            set ns.p = ns.p + [{'step': 'update', 'label': k,
+                                'cmd': 'pcs resource update ' ~ k ~ ' '
+                                       ~ (v.missing | map('quote') | join(' '))}] %}{%
+          endfor %}{{ ns.p | to_json }}
+        _plan: "{{ _plan_json | from_json }}"
+      ansible.builtin.set_fact:
+        ha_engine_plan: "{{ _plan }}"
+        ha_engine_commands: "{{ ha_engine_commands | default([]) + _plan | map(attribute='cmd') | list }}"
+
+    # Diff mode (--diff): what the plan changes in the CIB, from the probes
+    # (computed before any write, so the same in check mode and real runs).
+    # Constraints show the compared attributes as stored in the CIB
+    # (pacemaker's default when absent; "avoids" is a negative score).
+    - name: HA | {{ ha_engine_owner }} | Diff mode | Changes to the CIB  # noqa: name[template]
+      vars:
+        _lines_json: >-
+          {% set ns = namespace(l=[]) %}{%
+          for m, r in ha_engine_members | zip(ha_engine_probe.results) if r.rc == 1 %}{%
+            set ns.l = ns.l + ['@@ resource ' ~ m.id ~ ' @@', '- (absent)',
+                               '+ ' ~ m.create | regex_replace('^pcs resource create ', '')] %}{%
+          endfor %}{%
+          for c in ha_engine_cons_state | rejectattr('match') %}{%
+            set ns.l = ns.l + ['@@ ' ~ c.object ~ ' @@',
+                               '- ' ~ ((c.live.items() | map('join', '=') | join(' '))
+                                       if c.present else '(absent)'),
+                               '+ ' ~ (c.want.items() | map('join', '=') | join(' '))] %}{%
+          endfor %}{%
+          for k, v in ha_engine_diff.items() if v.missing | length > 0 %}{%
+            set names = v.missing | map('regex_replace', '=.*$', '') | map('regex_escape') | join('|') %}{%
+            set ns.l = ns.l + ['@@ options of ' ~ k ~ ' @@',
+                               '- ' ~ (v.live | select('match', '^(' ~ names ~ ')=') | join(' ')
+                                       | default('(unset)', true)),
+                               '+ ' ~ (v.missing | join(' '))] %}{%
+          endfor %}{{ ns.l | to_json }}
+      ansible.builtin.debug:
+        msg: "{{ ['--- CIB (live)', '+++ CIB (declared)'] + _lines_json | from_json }}"
+      when:
+        - ansible_diff_mode
+        - _lines_json | from_json | length > 0
+
+    # Check mode: report the plan as changes (and notify the restarts the
+    # drifted options would trigger), and remember the members this run
+    # would create so that a later joiner finds its join points.
+    - name: HA | {{ ha_engine_owner }} | Check mode | Would run  # noqa: name[template]
+      ansible.builtin.debug:
+        msg: "{{ item.cmd }}"
+      loop: "{{ ha_engine_plan }}"
+      loop_control:
+        label: "{{ item.step }} {{ item.label }}"
+      changed_when: true
+      notify: >-
+        {{ ha_engine_notify
+           if ha_engine_plan | selectattr('step', 'equalto', 'update') | list | length > 0
+           else [] }}
+      when: ansible_check_mode
+
+    - name: HA | {{ ha_engine_owner }} | Check mode | Remember the members this run would create  # noqa: name[template]
+      ansible.builtin.set_fact:
+        ha_engine_check_created: >-
+          {{ ha_engine_check_created | default([])
+             + (ha_engine_members | zip(ha_engine_probe.results)
+                | selectattr('1.rc', 'equalto', 1) | map(attribute='0')
+                | map('combine', {'group': ha_engine_group}) | list) }}
+      when: ansible_check_mode
+
+    - name: HA | {{ ha_engine_owner }} | Create missing members, each positioned after its predecessor  # noqa: name[template]
+      ansible.builtin.command:
+        cmd: "{{ item.cmd }}"
+      loop: "{{ ha_engine_plan | selectattr('step', 'equalto', 'create') | list }}"
+      loop_control:
+        label: "{{ item.label }}"
+      changed_when: true
+      when: not ansible_check_mode
+      # predecessor always exists here: the join-point assert guaranteed the
+      # anchor, earlier members were created earlier in this sequential loop
+
+    - name: HA | {{ ha_engine_owner }} | Delete constraints that differ from the declaration  # noqa: name[template]
+      ansible.builtin.command:
+        cmd: "{{ item.cmd }}"
+      loop: "{{ ha_engine_plan | selectattr('step', 'equalto', 'delete') | list }}"
+      loop_control:
+        label: "{{ item.label }}"
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: HA | {{ ha_engine_owner }} | Create missing or differing constraints  # noqa: name[template]
+      ansible.builtin.command:
+        cmd: "{{ item.cmd }}"
+      loop: "{{ ha_engine_plan | selectattr('step', 'equalto', 'constraint') | list }}"
+      loop_control:
+        label: "{{ item.label }}"
+      register: ha_engine_cons_create
+      changed_when: ha_engine_cons_create.rc == 0
+      # "already exists": an equivalent constraint pcs recognizes but the
+      # probe did not (e.g. a resource set), kept as is, like the pcs role.
+      failed_when:
+        - ha_engine_cons_create.rc != 0
+        - "'already exists' not in ha_engine_cons_create.stderr"
+      when: not ansible_check_mode
+
     - name: HA | {{ ha_engine_owner }} | Apply drifted options  # noqa: name[template]
       ansible.builtin.command:
-        cmd: >-
-          pcs resource update {{ item.key }}
-          {{ item.value.missing | map('quote') | join(' ') }}
-      loop: "{{ ha_engine_diff | default({}) | dict2items
-               | selectattr('value.missing.0', 'defined') | list }}"
+        cmd: "{{ item.cmd }}"
+      loop: "{{ ha_engine_plan | selectattr('step', 'equalto', 'update') | list }}"
+      loop_control:
+        label: "{{ item.label }}"
       changed_when: true
       notify: "{{ ha_engine_notify }}"
+      when: not ansible_check_mode
 
     - name: HA | {{ ha_engine_owner }} | Wait for declared members to start  # noqa: name[template]
       ansible.builtin.command:
@@ -278,3 +393,4 @@
       until: "'Started' in ha_engine_started.stdout or 'Online' in ha_engine_started.stdout"
       retries: 30
       delay: 10
+      when: not ansible_check_mode
