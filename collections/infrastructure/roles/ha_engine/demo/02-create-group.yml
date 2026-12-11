@@ -1,0 +1,40 @@
+---
+# Step 2 - A role declares its resources and deploys them with ha_engine.
+#
+# ha_engine_demo_backend declares, in defaults/main/ha.yml, the group
+# hae-demo-backend (vip-hae-demo, service-hae-demo-db), and registers it
+# from tasks/main.yml by including ha_engine. ha_engine creates the group
+# and its members in the declared order, and waits until they are started.
+# Running the step again changes nothing in the cluster.
+- name: Step 2 | A role creates its group with ha_engine
+  hosts: ha_management
+  gather_facts: false
+  become: true
+  vars:
+    # As in the HA playbook after the HA bootstrap: pacemaker owns the services.
+    bb_start_services: false
+    bb_ha_start_services: true
+  tasks:
+    - name: Include_role █ Check the cluster
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight
+
+    - name: Include_role █ Deploy ha_engine_demo_backend
+      ansible.builtin.include_role:
+        name: ha_engine_demo_backend
+
+    - name: Meta █ Run the handlers now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Include_role █ Show the demo
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: show
+
+    - name: Assert █ hae-demo-backend has the members of ha_engine_demo_backend
+      ansible.builtin.assert:
+        that:
+          - ha_engine_demo_tools_members['hae-demo-backend'][:2] == ['vip-hae-demo', 'service-hae-demo-db']
+        success_msg: "hae-demo-backend: {{ ha_engine_demo_tools_members['hae-demo-backend'] | join(' -> ') }}"
+      run_once: true  # noqa: run-once[task]

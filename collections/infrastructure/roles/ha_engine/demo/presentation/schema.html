@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ha_engine demo map</title>
+<meta name="claude:search" content="An interactive schema of a demonstration of an Ansible role that registers Pacemaker resources for service roles. A large diagram shows three resource groups, the roles that own each member, the after anchors and the constraints between groups; a step selector highlights what each demo playbook creates or which services a restart reaches. Black and white technical diagram with vermilion for restarts, like an engineering explainer or an architecture map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical explainer shown to colleagues during a live demo
+   IDEA an engineering map of the cluster, like a printed wiring sheet with one live circuit in red
+   PICTURE the three pacemaker groups, their members in start order, owners, after anchors and constraints; a step lights what it adds or restarts
+   COLOUR white / near-black, ink, vermilion only for restarts and refusals, one warm grey
+   TYPE Sofia Sans Condensed 800 for titles + Instrument Sans
+   LAYOUT title and step selector across the top, diagram full width, step panel below in two columns; phone: diagram scrolls sideways, panel stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#121212,#f2ece6);--mut:light-dark(#6a6560,#a69d95);--acc:light-dark(#ff4a1c,#ff5b2e);--on:#170b06;--panel:light-dark(#f5f3f1,#1d1613);--line:light-dark(#dedad6,#3a302b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip;border-top:6px solid var(--acc)}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(34px,5vw,52px)/1.05 "Sofia Sans Condensed","Arial Narrow",sans-serif;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+h2{font:800 30px/1.1 "Sofia Sans Condensed","Arial Narrow",sans-serif;letter-spacing:-.01em;margin:0 0 14px}
+h3{font-size:20px;line-height:1.25;margin:0 0 8px}
+.lede{max-width:70ch;margin:0 0 22px;font-size:17px}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.steps button{font:600 15px/1.2 inherit;font-family:inherit;min-height:44px;padding:8px 14px;border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer;text-align:left}
+.steps button b{display:block;font:800 18px/1 "Sofia Sans Condensed","Arial Narrow",sans-serif}
+.steps button:hover{background:var(--panel)}
+.steps button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.steps button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.steps button.r[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.scroll{overflow-x:auto}
+figure{margin:0}
+.fig svg{display:block;width:100%;min-width:780px;height:auto}
+figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+svg text{fill:var(--ink);font-family:"Instrument Sans",system-ui,sans-serif}
+svg .id{font-size:13.5px;font-weight:700}
+svg .ty{font-size:12px}
+svg .own,svg .mut{fill:var(--mut);font-size:12px}
+svg .gt{font-size:15px;font-weight:700}
+svg .lab{font-size:12.5px;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.n,.e,.grp,.tag{transition:opacity .25s}
+.st-off{opacity:.12}
+.grp rect{fill:var(--panel);stroke:var(--ink);stroke-width:1.2}
+.grp.st-new rect{stroke-width:3}
+.n rect.b{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+.n.st-new rect.b{stroke-width:3.5}
+.n.st-hot rect.b{fill:var(--acc);stroke:var(--acc)}
+.n.st-hot .id,.n.st-hot .ty{fill:var(--on)}
+.n.st-ref rect.b{stroke:var(--acc);stroke-width:2.5;stroke-dasharray:6 4}
+.n.st-ref .own{fill:var(--acc);font-weight:700}
+.badge rect{fill:var(--ink)}
+.badge text{fill:var(--bg);font-size:11px;font-weight:700}
+.e path{stroke:var(--ink);stroke-width:1.6;fill:none}
+.e.dash path{stroke-dasharray:7 5}
+.e.st-hot path{stroke:var(--acc);stroke-width:3.5}
+.e.st-hot .lab{fill:var(--acc);font-weight:700}
+.e.st-ref path{stroke:var(--acc);stroke-width:2.2;stroke-dasharray:6 4}
+.e.st-ref .lab{fill:var(--acc);font-weight:700}
+.panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);margin-top:26px;padding-top:22px;border-top:3px solid var(--ink)}
+.file{color:var(--mut);margin:0 0 12px}
+.panel p{margin:0 0 12px;max-width:62ch}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.chip{font-size:14px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--ink);white-space:nowrap}
+.chip.hot{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}
+.chip.calm{border-color:var(--line);color:var(--mut)}
+.k{font-weight:700;margin:14px 0 4px}
+pre{margin:0;background:var(--panel);padding:16px 18px;border-radius:8px;overflow-x:auto;border:1px solid var(--line)}
+pre code{font-size:13.5px}
+.lower{background:var(--panel)}
+.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:clamp(20px,3vw,44px)}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--bg)}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-size:14px;border-bottom:2px solid var(--ink)}
+td code{font-size:13px}
+.foot{color:var(--mut);font-size:14px}
+@media(max-width:900px){.panel,.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:14px}th,td{padding:7px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mut);font-size:13px}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.n,.e,.grp,.tag{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1>ha_engine demo</h1>
+  <p class="lede">Each demo role owns one slice of the cluster configuration and registers it itself, through <code>ha_engine</code>. Pick a step to see what its playbook creates, or which services a restart reaches.</p>
+  <div class="steps" id="steps" aria-label="Demo steps"></div>
+  <figure>
+    <div class="scroll fig"><svg id="map" viewBox="0 0 1000 590" role="img" aria-label="Group hae-demo-backend holds vip-hae-demo, service-hae-demo-proxy, service-hae-demo-db and service-hae-demo-cache in start order. hae-demo-frontend starts after it with a Mandatory order; hae-demo-report starts after it with an Optional order and never runs on the node of hae-demo-frontend."></svg></div>
+    <figcaption>Members of a group start left to right, and a restart carries to the members on its right. Black badges mark what the step creates; vermilion marks what restarts and the link that carries the restart.</figcaption>
+  </figure>
+  <div class="panel" id="panel" aria-live="polite"></div>
+</div></section>
+
+<section class="band lower"><div class="wrap cols">
+  <div>
+    <h2>Each role declares its own slice</h2>
+    <table class="stack">
+      <thead><tr><th>Role</th><th>Group</th><th>Joins after</th><th>Constraints</th><th>Unit</th></tr></thead>
+      <tbody>
+        <tr><td><code>ha_engine_demo_backend</code></td><td>creates <code>hae-demo-backend</code></td><td></td><td></td><td><code>hae-demo-db</code> (plus a Dummy for the VIP)</td></tr>
+        <tr><td><code>ha_engine_demo_proxy</code></td><td>joins <code>hae-demo-backend</code></td><td><code>vip-hae-demo</code></td><td></td><td><code>hae-demo-proxy</code></td></tr>
+        <tr><td><code>ha_engine_demo_cache</code></td><td>joins <code>hae-demo-backend</code></td><td><code>vip-hae-demo</code>, <code>service-hae-demo-db</code></td><td></td><td><code>hae-demo-cache</code></td></tr>
+        <tr><td><code>ha_engine_demo_web</code></td><td>creates <code>hae-demo-frontend</code></td><td></td><td>start after backend, Mandatory; prefers node 2</td><td><code>hae-demo-web</code></td></tr>
+        <tr><td><code>ha_engine_demo_report</code></td><td>creates <code>hae-demo-report</code></td><td></td><td>start after backend, Optional; never with frontend</td><td><code>hae-demo-report</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <h2>Where each feature shows</h2>
+    <table class="stack">
+      <thead><tr><th>Feature</th><th>Steps</th></tr></thead>
+      <tbody>
+        <tr><td>A role defines its HA resources and deploys them with a task that includes <code>ha_engine</code></td><td>2</td></tr>
+        <tr><td>A role restarts its service with the generic handler <code>Restart service &lt;unit&gt;</code></td><td>5, 6, 7</td></tr>
+        <tr><td>Several roles extend the same group</td><td>3</td></tr>
+        <tr><td><code>after</code>: precondition, then position in the group</td><td>1, 3</td></tr>
+        <tr><td>Constraints between groups</td><td>4</td></tr>
+        <tr><td><code>after</code> and <code>start_after</code> chain the restarts</td><td>5, 6, 7</td></tr>
+      </tbody>
+    </table>
+    <p class="foot">Playbooks in <code>collections/infrastructure/roles/ha_engine/demo</code> of the BlueBanquise repository. <code>status.yml</code> shows the demo at any time; <code>99-cleanup.yml</code> removes everything it created.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+/* Geometry, in viewBox units (1000 x 590). */
+const NODES={
+  vip:{x:70,y:140,w:190,id:'vip-hae-demo',t:'Dummy, stands for the VIP',o:'ha_engine_demo_backend'},
+  proxy:{x:300,y:140,w:190,id:'service-hae-demo-proxy',t:'systemd:hae-demo-proxy',o:'ha_engine_demo_proxy'},
+  db:{x:530,y:140,w:190,id:'service-hae-demo-db',t:'systemd:hae-demo-db',o:'ha_engine_demo_backend'},
+  cache:{x:760,y:140,w:190,id:'service-hae-demo-cache',t:'systemd:hae-demo-cache',o:'ha_engine_demo_cache'},
+  web:{x:110,y:430,w:260,id:'service-hae-demo-web',t:'systemd:hae-demo-web',o:'ha_engine_demo_web'},
+  report:{x:630,y:430,w:260,id:'service-hae-demo-report',t:'systemd:hae-demo-report',o:'ha_engine_demo_report'}
+};
+const GROUPS={
+  gB:{x:40,y:70,w:920,h:170,t:'hae-demo-backend'},
+  gF:{x:40,y:380,w:400,h:150,t:'hae-demo-frontend'},
+  gR:{x:560,y:380,w:400,h:150,t:'hae-demo-report'}
+};
+const EDGES={
+  e0:{d:'M262 172 L528 172'},
+  e1:{d:'M262 172 L298 172'},
+  e2:{d:'M492 172 L528 172'},
+  e3:{d:'M722 172 L758 172'},
+  aP:{d:'M330 138 Q247 78 167 136',lab:'after: [vip-hae-demo]',lx:247,ly:96},
+  aC:{d:'M790 138 Q707 78 627 136',lab:'after: [vip, db]',lx:707,ly:96},
+  oM:{d:'M240 242 L240 376',lab:'start_after',lab2:'Mandatory',lx:252,ly:302},
+  oO:{d:'M760 242 L760 376',lab:'start_after',lab2:'Optional',lx:772,ly:302,dash:1},
+  col:{d:'M442 462 L558 462',lab:'-INFINITY',lab2:'colocation',lx:500,ly:450,mid:1,bars:1}
+};
+const TAGS={
+  loc:{x:40,y:560,t:'location: prefers node 2'},
+  oth:{x:560,y:560,t:'never on the node of the frontend'}
+};
+const ALL=[...Object.keys(NODES),...Object.keys(GROUPS),...Object.keys(EDGES).filter(k=>k!=='e0'),...Object.keys(TAGS)];
+
+const snip={
+layout:`roles/ha_engine_demo_<name>/
+├── defaults/main/ha.yml    # the pacemaker declaration
+├── defaults/main/main.yml  # configuration revision
+└── tasks/main.yml
+    1. import ha_engine, tasks_from: handlers
+    2. install the unit (sleep infinity)
+    3. include ha_engine      -> registers the resources
+    4. write the configuration
+       -> notify: Restart service hae-demo-<name>`,
+cache:`# ha_engine_demo_cache/defaults/main/ha.yml
+ha_engine_demo_cache_ha:
+  - group: hae-demo-backend
+    after: [vip-hae-demo, service-hae-demo-db]
+    resources:
+      - id: service-hae-demo-cache
+        type: systemd:hae-demo-cache`,
+backend:`# defaults/main/ha.yml
+ha_engine_demo_backend_ha:
+  - group: hae-demo-backend
+    resources:
+      - id: vip-hae-demo
+        type: Dummy
+      - id: service-hae-demo-db
+        type: systemd:hae-demo-db
+
+# tasks/main.yml: no "when", ha_engine decides
+- name: Register the resources in HA
+  ansible.builtin.include_role:
+    name: bluebanquise.infrastructure.ha_engine
+  vars:
+    ha_engine_declaration: "{{ ha_engine_demo_backend_ha }}"
+    ha_engine_owner: ha_engine_demo_backend`,
+extend:`# ha_engine_demo_proxy: only needs the IP
+- group: hae-demo-backend
+  after: [vip-hae-demo]
+  resources: [service-hae-demo-proxy]
+
+# ha_engine_demo_cache: needs the database
+- group: hae-demo-backend
+  after: [vip-hae-demo, service-hae-demo-db]
+  resources: [service-hae-demo-cache]`,
+cons:`# ha_engine_demo_web
+- group: hae-demo-frontend
+  order:
+    - start_after: hae-demo-backend   # Mandatory
+  locations:
+    - type: prefers
+      nodes: ["{{ ha_engine_demo_web_preferred_node }}"]
+      score: 100
+
+# ha_engine_demo_report
+- group: hae-demo-report
+  order:
+    - start_after: hae-demo-backend
+      kind: Optional
+  colocations:
+    - with: hae-demo-frontend
+      score: -INFINITY`,
+handler:u=>`# tasks/main.yml of the role
+- name: Load the generic restart handler
+  ansible.builtin.import_role:
+    name: bluebanquise.infrastructure.ha_engine
+    tasks_from: handlers
+  vars:
+    ha_engine_restart_services: [hae-demo-${u}]
+
+- name: Generate the configuration
+  ansible.builtin.copy: ...
+  notify: Restart service hae-demo-${u}
+
+# In HA, the handler runs once for the cluster:
+#   pcs resource restart service-hae-demo-${u}`
+};
+
+const STEPS=[
+ {b:'All',s:'Overview',file:'all.yml runs steps 1 to 7',base:'all',
+  head:'The whole demo at once',
+  body:['Five roles, one pattern: each declares its resources in <code>defaults/main/ha.yml</code> and registers them by including <code>ha_engine</code> from <code>tasks/main.yml</code>. No resource goes into <code>ha_resources.yml</code>.','All playbooks run like the HA playbook after the HA bootstrap: <code>bb_ha_start_services: true</code>, <code>bb_start_services: false</code>. Pacemaker owns the services.'],
+  exp:'Run the steps in order. <code>status.yml</code> shows groups, constraints and placement at any time.',code:snip.layout},
+ {b:'1',s:'after: precondition',file:'01-after-precondition.yml',st:{cache:'ref',aC:'ref'},
+  head:'A role cannot join a group before the role that owns it',
+  body:['<code>ha_engine_demo_cache</code> asks to join <code>hae-demo-backend</code> after <code>vip-hae-demo</code> and <code>service-hae-demo-db</code>. The group does not exist yet.','<code>ha_engine</code> checks the members already in the group, stops before creating anything, and names the role to run first. The step runs on the cluster writer only and rescues the failure.'],
+  exp:'Fails on purpose: “…requires vip-hae-demo, service-hae-demo-db registered in group \'hae-demo-backend\'… Run the owner role first.” Nothing is created.',code:snip.cache},
+ {b:'2',s:'Create a group',file:'02-create-group.yml',st:{gB:'new',vip:'new',db:'new',e0:'on'},
+  head:'A role declares its resources and deploys them with ha_engine',
+  body:['<code>ha_engine_demo_backend</code> declares the group and its two members, then includes <code>ha_engine</code> without any <code>when</code>.','<code>ha_engine</code> registers only on the first host of <code>ha_management</code>, creates the members in declared order and waits until they are Started.'],
+  exp:'<code>hae-demo-backend</code>: vip-hae-demo → service-hae-demo-db. Running the step again changes nothing in the cluster.',code:snip.backend},
+ {b:'3',s:'Extend the group',file:'03-extend-group.yml',st:{gB:'on',vip:'on',db:'on',proxy:'new',cache:'new',aP:'on',aC:'on',e1:'on',e2:'on',e3:'on'},
+  head:'Two more roles extend a group they do not own',
+  body:['Each new member lands right after the last resource of its <code>after</code> list: the proxy only needs the IP, the cache needs the database.','The result does not depend on which role runs first. The position is the start order, so it is also the restart chain of steps 5 and 6.'],
+  exp:'vip-hae-demo → service-hae-demo-proxy → service-hae-demo-db → service-hae-demo-cache',code:snip.extend},
+ {b:'4',s:'Constraints',file:'04-constraints.yml',base:'all',st:{gF:'new',gR:'new',web:'new',report:'new'},
+  head:'Constraints between groups, declared next to the group',
+  body:['The frontend starts after the backend with a Mandatory order and prefers node 2. The report starts after the backend with an Optional order and never runs on the node of the frontend.','Orders place nothing: they decide what a restart of the backend reaches. A constraint can only name an existing group, so the web role runs before the report role.'],
+  exp:'hae-demo-web on node 2; hae-demo-report on the other node.',code:snip.cons},
+ {b:'5',s:'Restart db',r:1,file:'05-restart-db.yml',base:'all',handler:'db',st:{db:'hot',cache:'hot',web:'hot',e3:'hot',oM:'hot'},
+  head:'A configuration change restarts the database, and what depends on it',
+  body:['The role runs again with a new revision; the changed file notifies the generic handler. In HA it does not call systemd: it runs <code>pcs resource restart service-hae-demo-db</code>.','Pacemaker restarts the members after the database in its group, and the group that starts after the backend with a Mandatory order.'],
+  rs:[['db','handler'],['cache','after db'],['web','Mandatory']],calm:[['vip','before db'],['proxy','before db'],['report','Optional']],code:snip.handler('db')},
+ {b:'6',s:'Restart proxy',r:1,file:'06-restart-proxy.yml',base:'all',handler:'proxy',st:{proxy:'hot',db:'hot',cache:'hot',web:'hot',e2:'hot',e3:'hot',oM:'hot'},
+  head:'The position set by after works both ways',
+  body:['The proxy joined right after the virtual IP, before the database. Its restart carries through every member on its right, then to the frontend through the Mandatory order.','The report starts after the backend too, but with an Optional order: it is not restarted.'],
+  rs:[['proxy','handler'],['db','after proxy'],['cache','after proxy'],['web','Mandatory']],calm:[['vip','before proxy'],['report','Optional']],code:snip.handler('proxy')},
+ {b:'7',s:'Restart web',r:1,file:'07-restart-web.yml',base:'all',handler:'web',st:{web:'hot'},
+  head:'Restarts flow downstream only',
+  body:['Nothing starts after the frontend, so only the web service restarts.','The backend it starts after is untouched, and the report, kept away by the colocation, stays where it is.'],
+  rs:[['web','handler']],calm:[['vip',''],['proxy',''],['db',''],['cache',''],['report','']],code:snip.handler('web')}
+];
+
+const svg=document.getElementById('map');
+const stOf=(step,k)=>(step.st&&step.st[k])||(step.base==='all'&&k!=='e0'?'on':'off');
+
+function badge(x,y,t){const w=t.length*7+16;return `<g class="badge"><rect x="${x-w}" y="${y}" width="${w}" height="20" rx="10"/><text x="${x-w/2}" y="${y+14}" text-anchor="middle">${esc(t)}</text></g>`}
+
+function render(i){
+  const step=STEPS[i];let h=`<defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+    <marker id="ahh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--acc)"/></marker></defs>`;
+  for(const [k,g] of Object.entries(GROUPS)){
+    const s=stOf(step,k);
+    h+=`<g class="grp st-${s}"><text class="gt" x="${g.x}" y="${g.y-12}">${esc(g.t)}</text><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="10"/></g>`;
+  }
+  for(const [k,e] of Object.entries(EDGES)){
+    const s=stOf(step,k);if(k==='e0'&&s==='off')continue;
+    const hot=s==='hot'||s==='ref';
+    const mk=e.bars?'':` marker-end="url(#${hot?'ahh':'ah'})"`;
+    let lab='';
+    if(e.lab){const anchor=k.startsWith('a')||e.mid?'middle':'start';
+      lab=`<text class="lab" x="${e.lx}" y="${e.ly}" text-anchor="${anchor}">${esc(e.lab)}</text>`;
+      if(e.lab2)lab+=`<text class="lab" x="${e.lx}" y="${e.ly+(e.mid?32:17)}" text-anchor="${anchor}">${esc(e.lab2)}</text>`;}
+    const bars=e.bars?'<path d="M442 452 L442 472"/><path d="M558 452 L558 472"/>':'';
+    h+=`<g class="e st-${s}${e.dash?' dash':''}"><path d="${e.d}"${mk}/>${bars}${lab}</g>`;
+  }
+  for(const [k,n] of Object.entries(NODES)){
+    const s=stOf(step,k);
+    const own=s==='ref'?'refused: db not in the group yet':'by '+n.o;
+    let b='';
+    if(s==='new')b=badge(n.x+n.w-6,n.y-11,'new');
+    if(step.handler===k)b=badge(n.x+n.w-6,n.y-11,'handler');
+    h+=`<g class="n st-${s}"><rect class="b" x="${n.x}" y="${n.y}" width="${n.w}" height="64" rx="6"/>
+      <text class="id" x="${n.x+12}" y="${n.y+26}">${esc(n.id)}</text><text class="ty" x="${n.x+12}" y="${n.y+46}">${esc(n.t)}</text>
+      <text class="own" x="${n.x+2}" y="${n.y+84}">${esc(own)}</text>${b}</g>`;
+  }
+  for(const [k,t] of Object.entries(TAGS)){
+    const s=stOf(step,k==='loc'?'gF':'gR');
+    h+=`<g class="tag st-${s==='off'?'off':'on'}"><circle cx="${t.x+6}" cy="${t.y-4}" r="5" style="fill:none;stroke:var(--ink);stroke-width:1.5"/><text class="mut" x="${t.x+18}" y="${t.y}">${esc(t.t)}</text></g>`;
+  }
+  svg.innerHTML=h;
+
+  const name=k=>NODES[k].id;
+  let p=`<div><p class="file"><code>${esc(step.file)}</code></p><h3>${esc(step.head)}</h3>${step.body.map(x=>`<p>${x}</p>`).join('')}`;
+  if(step.rs){
+    p+=`<p class="k">Restarted</p><div class="chips">${step.rs.map(([k,w])=>`<span class="chip hot">${esc(name(k))} · ${esc(w)}</span>`).join('')}</div>`;
+    p+=`<p class="k">Not restarted</p><div class="chips">${step.calm.map(([k,w])=>`<span class="chip calm">${esc(name(k))}${w?' · '+esc(w):''}</span>`).join('')}</div>`;
+    p+=`<p class="foot">The playbook compares the start time and node of every demo unit before and after, and fails if they differ from these lists.</p>`;
+  }else{
+    p+=`<p class="k">Expected</p><p>${step.exp}</p>`;
+  }
+  p+=`</div><pre><code>${esc(step.code)}</code></pre>`;
+  document.getElementById('panel').innerHTML=p;
+
+  document.querySelectorAll('#steps button').forEach((btn,j)=>btn.setAttribute('aria-pressed',String(j===i)));
+}
+
+const bar=document.getElementById('steps');
+bar.innerHTML=STEPS.map((s,i)=>`<button type="button" id="step-btn-${i}" class="${s.r?'r':''}" aria-pressed="false"><b>${esc(s.b)}</b>${esc(s.s)}</button>`).join('');
+let cur=0;
+const go=i=>{cur=(i+STEPS.length)%STEPS.length;render(cur);const h=cur?'#step-'+cur:'#overview';if(location.hash!==h)history.replaceState(null,'',h)};
+bar.addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)go(+b.id.replace('step-btn-',''))});
+document.addEventListener('keydown',ev=>{if(ev.target.closest('input,textarea'))return;if(ev.key==='ArrowRight'){go(cur+1);ev.preventDefault()}if(ev.key==='ArrowLeft'){go(cur-1);ev.preventDefault()}});
+const fromHash=()=>{const m=/^#step-([1-7])$/.exec(location.hash);return m?+m[1]:0};
+window.addEventListener('hashchange',()=>{const i=fromHash();if(i!==cur){cur=i;render(i)}});
+cur=fromHash();render(cur);
+}
+</script>
+</body>
+</html>

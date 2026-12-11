@@ -1,0 +1,28 @@
+---
+# Pacemaker resources of ha_engine_demo_web, registered by ha_engine.
+#
+# The role creates its own group, hae-demo-frontend, with constraints on
+# the group of another role:
+#   - order: start after hae-demo-backend. Mandatory (the default), so a
+#     restart in hae-demo-backend also restarts hae-demo-frontend
+#     (05-restart-db.yml, 06-restart-proxy.yml); it does not work the other
+#     way round (07-restart-web.yml);
+#   - location: prefers the second HA node. Order constraints do not place
+#     resources: the frontend can run on another node than the backend.
+ha_engine_demo_web_ha:
+  - group: hae-demo-frontend
+    resources: "{{ ha_engine_demo_web_ha_resources }}"
+    order:
+      - start_after: hae-demo-backend
+    locations:
+      - type: prefers
+        nodes: ["{{ ha_engine_demo_web_preferred_node }}"]
+        score: 100
+
+ha_engine_demo_web_ha_resources:
+  - id: service-hae-demo-web
+    type: systemd:hae-demo-web
+
+# Pacemaker node name of the second HA node (override it if pacemaker
+# node names differ from inventory host names).
+ha_engine_demo_web_preferred_node: "{{ groups['ha_management'][1] }}"

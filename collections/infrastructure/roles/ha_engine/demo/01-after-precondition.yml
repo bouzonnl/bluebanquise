@@ -1,0 +1,62 @@
+---
+# Step 1 - "after" is a precondition.
+#
+# ha_engine_demo_cache joins the group hae-demo-backend, owned by
+# ha_engine_demo_backend, with  after: [vip-hae-demo, service-hae-demo-db].
+# On a cluster where ha_engine_demo_backend has not run yet, ha_engine refuses to
+# register it, names the role to run first, and creates nothing.
+#
+# Runs on the cluster writer only: it is the only node ha_engine registers
+# from.
+- name: Step 1 | "after" - a role cannot join a group before the role that owns it
+  hosts: ha_management[0]
+  gather_facts: false
+  become: true
+  vars:
+    # As in the HA playbook after the HA bootstrap: pacemaker owns the services.
+    bb_start_services: false
+    bb_ha_start_services: true
+  tasks:
+    - name: Include_role █ Check the cluster
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight
+
+    - name: Command █ Read the groups of the cluster
+      ansible.builtin.command:
+        cmd: pcs resource group list
+      register: ha_engine_demo_groups
+      changed_when: false
+
+    - name: Assert █ The step starts from a cluster without hae-demo-backend
+      ansible.builtin.assert:
+        that:
+          - ha_engine_demo_groups.stdout_lines | select('match', '^ *hae-demo-backend:') | list | length == 0
+        fail_msg: hae-demo-backend already exists, run 99-cleanup.yml first.
+        quiet: true
+
+    - name: Block █ Deploy ha_engine_demo_cache alone
+      block:
+        - name: Include_role █ Deploy ha_engine_demo_cache (joins hae-demo-backend after service-hae-demo-db)
+          ansible.builtin.include_role:
+            name: ha_engine_demo_cache
+
+      rescue:
+        - name: Debug █ Message of ha_engine
+          ansible.builtin.debug:
+            msg: "{{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+
+        - name: Assert █ ha_engine refused because of the "after" precondition
+          ansible.builtin.assert:
+            that:
+              - "'Run the owner role first' in (ansible_failed_result.msg | default(''))"
+            success_msg: >-
+              As expected: ha_engine_demo_cache needs service-hae-demo-db in hae-demo-backend,
+              run ha_engine_demo_backend first (02-create-group.yml).
+
+    - name: Command █ Check nothing was registered
+      ansible.builtin.command:
+        cmd: pcs resource config service-hae-demo-cache
+      register: ha_engine_demo_cache_config
+      changed_when: false
+      failed_when: ha_engine_demo_cache_config.rc == 0

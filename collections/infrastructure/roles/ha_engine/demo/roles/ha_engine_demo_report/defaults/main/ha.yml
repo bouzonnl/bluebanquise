@@ -1,0 +1,24 @@
+---
+# Pacemaker resources of ha_engine_demo_report, registered by ha_engine.
+#
+# Its own group, hae-demo-report, with constraints on the groups of two
+# other roles:
+#   - order: start after hae-demo-backend, but Optional: the order only
+#     applies when both start in the same transition, so a restart in
+#     hae-demo-backend does not restart the report (05, 06);
+#   - colocation: never on the node of hae-demo-frontend (-INFINITY). The
+#     report gives way: hae-demo-frontend is placed first (its preferred
+#     node), the report goes to another node.
+ha_engine_demo_report_ha:
+  - group: hae-demo-report
+    resources: "{{ ha_engine_demo_report_ha_resources }}"
+    order:
+      - start_after: hae-demo-backend
+        kind: Optional
+    colocations:
+      - with: hae-demo-frontend
+        score: -INFINITY
+
+ha_engine_demo_report_ha_resources:
+  - id: service-hae-demo-report
+    type: systemd:hae-demo-report

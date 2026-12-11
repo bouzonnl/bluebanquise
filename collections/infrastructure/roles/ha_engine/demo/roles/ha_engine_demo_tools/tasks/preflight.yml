@@ -1,0 +1,48 @@
+---
+- name: Assert █ Check the demo runs on an HA cluster of at least 2 nodes
+  ansible.builtin.assert:
+    that:
+      - groups[ha_engine_demo_tools_cluster_group] | default([]) | length >= 2
+      - bb_ha_start_services | default(false) | bool
+      - not (bb_start_services | default(true) | bool)
+    fail_msg: >-
+      The demo needs the inventory group {{ ha_engine_demo_tools_cluster_group }} with at
+      least 2 nodes, and runs as the HA playbook after the HA bootstrap
+      (bb_ha_start_services: true, bb_start_services: false)
+      (got: nodes={{ groups[ha_engine_demo_tools_cluster_group] | default([]) | to_json }},
+      bb_ha_start_services={{ bb_ha_start_services | default('undefined') }},
+      bb_start_services={{ bb_start_services | default('undefined') }}).
+    quiet: true
+  run_once: true
+
+- name: Command █ Check the cluster is running
+  ansible.builtin.command:
+    cmd: pcs cluster status
+  changed_when: false
+  run_once: true
+
+- name: Command █ Read the resource defaults
+  ansible.builtin.command:
+    argv: [cibadmin, --query, --scope, rsc_defaults]
+  register: ha_engine_demo_tools_rsc_defaults
+  changed_when: false
+  failed_when: ha_engine_demo_tools_rsc_defaults.rc not in [0, 6, 105]
+  run_once: true
+
+# Without stickiness, pacemaker may move a resource to balance the nodes
+# while another one restarts: the restart steps would see it "restarted".
+- name: Debug █ Warn when resources are not sticky
+  vars:
+    _stickiness: >-
+      {{ ha_engine_demo_tools_rsc_defaults.stdout_lines
+         | select('search', 'name="resource-stickiness"')
+         | map('regex_replace', '^.*value="', '') | map('regex_replace', '".*$', '')
+         | first | default('0') }}
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: resource-stickiness is {{ _stickiness }} in the resource defaults:
+      pacemaker may move the demo resources while others restart, and the
+      restart steps may report more restarts than expected. pcs sets it to 1 on
+      RHEL 9 and later; to set it: pcs resource defaults update resource-stickiness=1
+  when: _stickiness | string in ['0', '']
+  run_once: true

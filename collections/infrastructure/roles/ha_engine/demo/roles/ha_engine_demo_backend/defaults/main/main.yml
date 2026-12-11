@@ -1,0 +1,4 @@
+---
+# Configuration of hae-demo-db. A new value changes the configuration file,
+# which restarts the service (05-restart-db.yml).
+ha_engine_demo_backend_revision: initial

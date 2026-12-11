@@ -94,3 +94,4 @@ build_ignore:
   - roles/slurm
   - roles/google_authenticator
   - roles/ha_engine/tests
+  - roles/ha_engine/demo

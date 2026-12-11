@@ -1,0 +1,43 @@
+---
+# Step 7 - Restarts only flow downstream.
+#
+# ha_engine_demo_web runs again with a new configuration revision, and its
+# generic handler restarts service-hae-demo-web through pacemaker. Nothing
+# starts after hae-demo-frontend: only the web service restarts. The
+# backend it starts after is not restarted, and the report, kept away from
+# it by the -INFINITY colocation, stays where it is.
+- name: Step 7 | Restart hae-demo-web with the generic handler
+  hosts: ha_management
+  gather_facts: false
+  become: true
+  vars:
+    # As in the HA playbook after the HA bootstrap: pacemaker owns the services.
+    bb_start_services: false
+    bb_ha_start_services: true
+  tasks:
+    - name: Include_role █ Check the cluster
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight
+
+    - name: Include_role █ Record the demo units before the step
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: before
+
+    - name: Include_role █ Run ha_engine_demo_web with a new configuration revision
+      ansible.builtin.include_role:
+        name: ha_engine_demo_web
+      vars:
+        ha_engine_demo_web_revision: "{{ ha_engine_demo_tools_revision }}"
+
+    - name: Meta █ Run the generic restart handler now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Include_role █ Compare the demo units with their state before the step
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: after
+      vars:
+        ha_engine_demo_tools_expected: [hae-demo-web]
+        ha_engine_demo_tools_handler: hae-demo-web

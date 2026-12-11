@@ -1,0 +1,18 @@
+---
+# Pacemaker resources of ha_engine_demo_backend, registered by ha_engine.
+#
+# The role creates the group hae-demo-backend: no "after", so the group is
+# created if it does not exist. Members start in the order of the list and
+# stop in the reverse order; a restart of a member restarts the members
+# after it.
+ha_engine_demo_backend_ha:
+  - group: hae-demo-backend
+    resources: "{{ ha_engine_demo_backend_ha_resources }}"
+
+# Kept apart from the declaration, so that the inventory can override the
+# resources without rewriting the group entry.
+ha_engine_demo_backend_ha_resources:
+  - id: vip-hae-demo
+    type: Dummy  # ocf:heartbeat:Dummy, stands for the IPaddr2 virtual IP
+  - id: service-hae-demo-db
+    type: systemd:hae-demo-db

@@ -1,0 +1,57 @@
+---
+# Step 4 - Constraints between groups.
+#
+# ha_engine_demo_web and ha_engine_demo_report each create their own group, with
+# constraints on the groups of other roles, declared next to the group:
+#
+#   hae-demo-frontend  order: start_after hae-demo-backend (Mandatory)
+#                      location: prefers the second HA node
+#   hae-demo-report    order: start_after hae-demo-backend (Optional)
+#                      colocation: with hae-demo-frontend, -INFINITY
+#
+# The frontend goes to its preferred node; the report never runs on the
+# node of the frontend. The orders do not place anything: they decide what
+# a restart of hae-demo-backend restarts (steps 5 and 6).
+- name: Step 4 | Constraints between groups
+  hosts: ha_management
+  gather_facts: false
+  become: true
+  vars:
+    # As in the HA playbook after the HA bootstrap: pacemaker owns the services.
+    bb_start_services: false
+    bb_ha_start_services: true
+  tasks:
+    - name: Include_role █ Check the cluster
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight
+
+    # ha_engine_demo_report refers to hae-demo-frontend: deploy ha_engine_demo_web first.
+    - name: Include_role █ Deploy ha_engine_demo_web
+      ansible.builtin.include_role:
+        name: ha_engine_demo_web
+
+    - name: Include_role █ Deploy ha_engine_demo_report
+      ansible.builtin.include_role:
+        name: ha_engine_demo_report
+
+    - name: Meta █ Run the handlers now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Include_role █ Show the demo
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: show
+
+    - name: Assert █ The report never runs on the node of the frontend
+      vars:
+        _web: "{{ ha_engine_demo_tools_where['hae-demo-web'] }}"
+        _report: "{{ ha_engine_demo_tools_where['hae-demo-report'] }}"
+      ansible.builtin.assert:
+        that:
+          - _web | length == 1
+          - _report | length == 1
+          - _report != _web
+        fail_msg: "hae-demo-web on {{ _web | to_json }}, hae-demo-report on {{ _report | to_json }}"
+        success_msg: "hae-demo-web on {{ _web | first }} (preferred node), hae-demo-report on {{ _report | first }}"
+      run_once: true  # noqa: run-once[task]

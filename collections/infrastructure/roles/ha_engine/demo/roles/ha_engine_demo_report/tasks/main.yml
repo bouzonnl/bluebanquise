@@ -1,0 +1,37 @@
+---
+# Demo service hae-demo-report: its own group, hae-demo-report, with
+# constraints on hae-demo-backend and hae-demo-frontend (see
+# defaults/main/ha.yml). Run ha_engine_demo_backend and ha_engine_demo_web first.
+
+- name: Import_role █ Load the generic restart handler of hae-demo-report
+  ansible.builtin.import_role:
+    name: bluebanquise.infrastructure.ha_engine
+    tasks_from: handlers
+  vars:
+    ha_engine_restart_services:
+      - hae-demo-report
+
+- name: Include_role █ Install the hae-demo-report unit
+  ansible.builtin.include_role:
+    name: ha_engine_demo_tools
+    tasks_from: unit
+  vars:
+    ha_engine_demo_tools_unit: hae-demo-report
+
+- name: Include_role █ Register the resources of ha_engine_demo_report in HA
+  ansible.builtin.include_role:
+    name: bluebanquise.infrastructure.ha_engine
+  vars:
+    ha_engine_declaration: "{{ ha_engine_demo_report_ha }}"
+    ha_engine_owner: ha_engine_demo_report
+
+- name: Copy █ Generate the hae-demo-report configuration
+  ansible.builtin.copy:
+    dest: /etc/hae-demo/hae-demo-report.conf
+    content: |
+      # Managed by Ansible (ha_engine demo): local changes are overwritten.
+      HAE_DEMO_REVISION={{ ha_engine_demo_report_revision }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart service hae-demo-report

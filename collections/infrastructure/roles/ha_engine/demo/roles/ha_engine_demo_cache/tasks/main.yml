@@ -1,0 +1,36 @@
+---
+# Demo service hae-demo-cache: joins the group hae-demo-backend after the
+# database (see defaults/main/ha.yml).
+
+- name: Import_role █ Load the generic restart handler of hae-demo-cache
+  ansible.builtin.import_role:
+    name: bluebanquise.infrastructure.ha_engine
+    tasks_from: handlers
+  vars:
+    ha_engine_restart_services:
+      - hae-demo-cache
+
+- name: Include_role █ Install the hae-demo-cache unit
+  ansible.builtin.include_role:
+    name: ha_engine_demo_tools
+    tasks_from: unit
+  vars:
+    ha_engine_demo_tools_unit: hae-demo-cache
+
+- name: Include_role █ Register the resources of ha_engine_demo_cache in HA
+  ansible.builtin.include_role:
+    name: bluebanquise.infrastructure.ha_engine
+  vars:
+    ha_engine_declaration: "{{ ha_engine_demo_cache_ha }}"
+    ha_engine_owner: ha_engine_demo_cache
+
+- name: Copy █ Generate the hae-demo-cache configuration
+  ansible.builtin.copy:
+    dest: /etc/hae-demo/hae-demo-cache.conf
+    content: |
+      # Managed by Ansible (ha_engine demo): local changes are overwritten.
+      HAE_DEMO_REVISION={{ ha_engine_demo_cache_revision }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart service hae-demo-cache

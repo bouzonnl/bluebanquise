@@ -1,0 +1,3 @@
+---
+# Configuration of hae-demo-report. A new value restarts the service.
+ha_engine_demo_report_revision: initial

@@ -1,0 +1,30 @@
+---
+# Deleting a group deletes its resources and every constraint that refers
+# to it. Dependents first.
+- name: Command █ Delete the demo groups
+  ansible.builtin.command:
+    cmd: pcs resource delete {{ item }}
+  loop: "{{ ha_engine_demo_tools_groups }}"
+  register: ha_engine_demo_tools_delete
+  changed_when: ha_engine_demo_tools_delete.rc == 0
+  failed_when:
+    - ha_engine_demo_tools_delete.rc != 0
+    - "'does not exist' not in ha_engine_demo_tools_delete.stderr"
+  run_once: true
+
+- name: File █ Remove the demo units
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item }}.service
+    state: absent
+  loop: "{{ ha_engine_demo_tools_units }}"
+  register: ha_engine_demo_tools_units_removed
+
+- name: File █ Remove the configuration directory of the demo
+  ansible.builtin.file:
+    path: /etc/hae-demo
+    state: absent
+
+- name: Systemd █ Reload systemd configuration
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: ha_engine_demo_tools_units_removed is changed  # noqa: no-handler

@@ -1,0 +1,4 @@
+---
+# Configuration of hae-demo-proxy. A new value changes the configuration
+# file, which restarts the service (06-restart-proxy.yml).
+ha_engine_demo_proxy_revision: initial

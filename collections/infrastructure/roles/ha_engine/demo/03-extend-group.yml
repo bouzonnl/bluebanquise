@@ -1,0 +1,52 @@
+---
+# Step 3 - Several roles extend the same group; "after" sets the position.
+#
+# ha_engine_demo_cache and ha_engine_demo_proxy add their resources to hae-demo-backend,
+# the group of ha_engine_demo_backend:
+#   ha_engine_demo_cache   after: [vip-hae-demo, service-hae-demo-db]
+#   ha_engine_demo_proxy   after: [vip-hae-demo]
+# Each one is inserted right after the last resource of its "after" list,
+# whatever the order the roles run in (swap them below: same result):
+#
+#   hae-demo-backend: vip-hae-demo -> service-hae-demo-proxy
+#                                  -> service-hae-demo-db -> service-hae-demo-cache
+#
+# The position is the start order, and the restart chain of steps 5 and 6.
+- name: Step 3 | Several roles extend the same group
+  hosts: ha_management
+  gather_facts: false
+  become: true
+  vars:
+    # As in the HA playbook after the HA bootstrap: pacemaker owns the services.
+    bb_start_services: false
+    bb_ha_start_services: true
+  tasks:
+    - name: Include_role █ Check the cluster
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight
+
+    - name: Include_role █ Deploy ha_engine_demo_cache
+      ansible.builtin.include_role:
+        name: ha_engine_demo_cache
+
+    - name: Include_role █ Deploy ha_engine_demo_proxy
+      ansible.builtin.include_role:
+        name: ha_engine_demo_proxy
+
+    - name: Meta █ Run the handlers now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Include_role █ Show the demo
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: show
+
+    - name: Assert █ Each role sits at the position given by its "after"
+      ansible.builtin.assert:
+        that:
+          - ha_engine_demo_tools_members['hae-demo-backend'] ==
+            ['vip-hae-demo', 'service-hae-demo-proxy', 'service-hae-demo-db', 'service-hae-demo-cache']
+        fail_msg: "hae-demo-backend: {{ ha_engine_demo_tools_members['hae-demo-backend'] | join(' -> ') }}"
+        success_msg: "hae-demo-backend: {{ ha_engine_demo_tools_members['hae-demo-backend'] | join(' -> ') }}"
+      run_once: true  # noqa: run-once[task]

@@ -1,0 +1,52 @@
+---
+# Read, on every node, whether each demo unit is active and since when.
+# Each unit gets a signature unit@node@start-time: a restart changes the
+# start time, a move changes the node. after.yml compares the signatures.
+- name: Command █ Read the state of the demo units
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - "{{ item }}.service"
+      - --property=ActiveState
+      - --property=ActiveEnterTimestamp
+      - --property=ActiveEnterTimestampMonotonic
+  loop: "{{ ha_engine_demo_tools_units }}"
+  register: ha_engine_demo_tools_raw
+  changed_when: false
+
+- name: Set_fact █ Reset the state of the demo units
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_state: []
+
+- name: Set_fact █ Record the state of each demo unit
+  vars:
+    _since: >-
+      {{ item.stdout_lines | select('match', 'ActiveEnterTimestamp=')
+         | map('regex_replace', '^[^=]*=', '') | first | default('') }}
+    _mono: >-
+      {{ item.stdout_lines | select('match', 'ActiveEnterTimestampMonotonic=')
+         | map('regex_replace', '^[^=]*=', '') | first | default('') }}
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_state: >-
+      {{ ha_engine_demo_tools_state + [{
+           'unit': item.item,
+           'node': inventory_hostname,
+           'active': 'ActiveState=active' in item.stdout_lines,
+           'sig': item.item ~ '@' ~ inventory_hostname ~ '@' ~ _mono,
+           'since': (_since.split() + ['', '', ''])[2],
+           'line': '%-16s on %-14s since %s' | format(item.item, inventory_hostname, _since) }] }}
+  loop: "{{ ha_engine_demo_tools_raw.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Set_fact █ Gather where each demo unit runs
+  vars:
+    _all: "{{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}"
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_where: >-
+      {{ ha_engine_demo_tools_where | default({}) | combine({
+           item: _all | selectattr('unit', 'equalto', item) | selectattr('active')
+                      | map(attribute='node') | list }) }}
+  loop: "{{ ha_engine_demo_tools_units }}"
+  run_once: true

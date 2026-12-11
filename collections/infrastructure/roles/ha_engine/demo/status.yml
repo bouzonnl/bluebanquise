@@ -1,0 +1,13 @@
+---
+# Show the demo at any time, as a schema drawn from the live cluster: the
+# groups and their members in start order, where each resource runs and
+# since when, and the constraints between the groups.
+- name: Status | ha_engine demo
+  hosts: ha_management
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Include_role █ Show the demo
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: show

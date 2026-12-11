@@ -1,0 +1,13 @@
+---
+# Remove everything the demo created: the hae-demo-* groups (with their
+# resources and constraints), units and configuration files. Nothing else
+# is touched. Run it before step 1 to start again.
+- name: Cleanup | Remove the ha_engine demo
+  hosts: ha_management
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Include_role █ Remove the demo
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: cleanup

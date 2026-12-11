@@ -1,0 +1,42 @@
+---
+# Demo service hae-demo-db, owner of the group hae-demo-backend.
+# Same layout as an HA-aware role of SMC (see smc.core.ds389):
+#   1. load the generic restart handler of ha_engine for the unit;
+#   2. install the service on every node;
+#   3. register the pacemaker resources with ha_engine;
+#   4. configure the service: a change notifies "Restart service <unit>".
+
+- name: Import_role █ Load the generic restart handler of hae-demo-db
+  ansible.builtin.import_role:
+    name: bluebanquise.infrastructure.ha_engine
+    tasks_from: handlers
+  vars:
+    ha_engine_restart_services:
+      - hae-demo-db
+
+- name: Include_role █ Install the hae-demo-db unit
+  ansible.builtin.include_role:
+    name: ha_engine_demo_tools
+    tasks_from: unit
+  vars:
+    ha_engine_demo_tools_unit: hae-demo-db
+
+# No "when": ha_engine registers only on the cluster writer (first host of
+# ha_management) and only when bb_ha_start_services is true.
+- name: Include_role █ Register the resources of ha_engine_demo_backend in HA
+  ansible.builtin.include_role:
+    name: bluebanquise.infrastructure.ha_engine
+  vars:
+    ha_engine_declaration: "{{ ha_engine_demo_backend_ha }}"
+    ha_engine_owner: ha_engine_demo_backend
+
+- name: Copy █ Generate the hae-demo-db configuration
+  ansible.builtin.copy:
+    dest: /etc/hae-demo/hae-demo-db.conf
+    content: |
+      # Managed by Ansible (ha_engine demo): local changes are overwritten.
+      HAE_DEMO_REVISION={{ ha_engine_demo_backend_revision }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart service hae-demo-db

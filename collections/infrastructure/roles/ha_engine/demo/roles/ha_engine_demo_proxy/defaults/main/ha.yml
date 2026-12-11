@@ -1,0 +1,16 @@
+---
+# Pacemaker resources of ha_engine_demo_proxy, registered by ha_engine.
+#
+# Extends hae-demo-backend too, but only needs the virtual IP: "after"
+# places it right after vip-hae-demo, before the database, whatever the
+# order the roles run in. A restart of the database does not restart the
+# proxy (05-restart-db.yml); a restart of the proxy restarts everything
+# after it in the group (06-restart-proxy.yml).
+ha_engine_demo_proxy_ha:
+  - group: hae-demo-backend
+    after: [vip-hae-demo]
+    resources: "{{ ha_engine_demo_proxy_ha_resources }}"
+
+ha_engine_demo_proxy_ha_resources:
+  - id: service-hae-demo-proxy
+    type: systemd:hae-demo-proxy

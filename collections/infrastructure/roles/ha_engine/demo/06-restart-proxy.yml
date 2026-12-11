@@ -1,0 +1,50 @@
+---
+# Step 6 - The position given by "after" works both ways.
+#
+# ha_engine_demo_proxy runs again with a new configuration revision, and its
+# generic handler restarts service-hae-demo-proxy through pacemaker. The
+# proxy joined hae-demo-backend right after the virtual IP: every member
+# after it restarts, the database and the cache included, and the
+# Mandatory order restarts the frontend:
+#
+#   hae-demo-backend   vip-hae-demo            not restarted
+#                      service-hae-demo-proxy  restarted
+#                      service-hae-demo-db     restarted (after the proxy)
+#                      service-hae-demo-cache  restarted (after the proxy)
+#   hae-demo-frontend  service-hae-demo-web    restarted (start_after backend, Mandatory)
+#   hae-demo-report    service-hae-demo-report not restarted (start_after backend, Optional)
+- name: Step 6 | Restart hae-demo-proxy with the generic handler
+  hosts: ha_management
+  gather_facts: false
+  become: true
+  vars:
+    # As in the HA playbook after the HA bootstrap: pacemaker owns the services.
+    bb_start_services: false
+    bb_ha_start_services: true
+  tasks:
+    - name: Include_role █ Check the cluster
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight
+
+    - name: Include_role █ Record the demo units before the step
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: before
+
+    - name: Include_role █ Run ha_engine_demo_proxy with a new configuration revision
+      ansible.builtin.include_role:
+        name: ha_engine_demo_proxy
+      vars:
+        ha_engine_demo_proxy_revision: "{{ ha_engine_demo_tools_revision }}"
+
+    - name: Meta █ Run the generic restart handler now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Include_role █ Compare the demo units with their state before the step
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: after
+      vars:
+        ha_engine_demo_tools_expected: [hae-demo-proxy, hae-demo-db, hae-demo-cache, hae-demo-web]
+        ha_engine_demo_tools_handler: hae-demo-proxy

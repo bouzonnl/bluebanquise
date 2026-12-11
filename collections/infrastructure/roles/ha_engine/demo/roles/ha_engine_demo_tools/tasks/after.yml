@@ -1,0 +1,55 @@
+---
+# Read the demo units again and compare with before.yml: a unit whose
+# signature changed (new start time, or other node) has been restarted.
+- name: Include_tasks █ Read the state of the demo units after the step
+  ansible.builtin.include_tasks: snapshot.yml
+
+- name: Set_fact █ Find the demo units restarted by the step
+  vars:
+    _before: >-
+      {{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_before') | flatten
+         | selectattr('active') | map(attribute='sig') | list }}
+    _after: >-
+      {{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten
+         | selectattr('active') | map(attribute='sig') | list }}
+    _restarted: >-
+      {{ _before | symmetric_difference(_after)
+         | map('regex_replace', '@.*$', '') | unique | sort }}
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_restarted: "{{ _restarted }}"
+    ha_engine_demo_tools_restarted_sigs: "{{ _after | difference(_before) }}"
+    ha_engine_demo_tools_untouched: "{{ ha_engine_demo_tools_units | difference(_restarted) | sort }}"
+  run_once: true
+
+# Kept for status.yml, which marks these units on the schema while they
+# run from this restart.
+- name: Copy █ Record the units restarted by the step
+  ansible.builtin.copy:
+    dest: "{{ ha_engine_demo_tools_last_file }}"
+    content: "{{ _record | to_nice_json }}"
+    mode: "0644"
+  vars:
+    _record:
+      step: "{{ ansible_play_name }}"
+      at: "{{ now(fmt='%Y-%m-%d %H:%M:%S') }}"
+      handler: "{{ ha_engine_demo_tools_handler | default('') }}"
+      restarted: "{{ ha_engine_demo_tools_restarted }}"
+      sigs: "{{ ha_engine_demo_tools_restarted_sigs }}"
+  delegate_to: "{{ groups[ha_engine_demo_tools_cluster_group][0] }}"
+  run_once: true
+
+- name: Include_tasks █ Show the demo, with the restarted units marked
+  ansible.builtin.include_tasks: show.yml
+
+- name: Assert █ The step restarted the expected units, and only them
+  ansible.builtin.assert:
+    that:
+      - ha_engine_demo_tools_restarted == (ha_engine_demo_tools_expected | sort)
+    fail_msg: >-
+      expected restarted: {{ ha_engine_demo_tools_expected | sort | join(', ') }};
+      observed: {{ ha_engine_demo_tools_restarted | join(', ') | default('none', true) }}
+    success_msg: >-
+      as expected, restarted: {{ ha_engine_demo_tools_restarted | join(', ') }};
+      not restarted: {{ ha_engine_demo_tools_untouched | join(', ') }}
+  when: ha_engine_demo_tools_expected is defined
+  run_once: true

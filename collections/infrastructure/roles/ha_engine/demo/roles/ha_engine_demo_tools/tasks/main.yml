@@ -1,0 +1,12 @@
+---
+# Helpers of the ha_engine demo, used with tasks_from:
+#   preflight  check the cluster can run the demo
+#   unit       install the dummy unit ha_engine_demo_tools_unit on the node
+#   snapshot   read the state of every demo unit on the node
+#   show       print groups, constraints and placement of the demo
+#   before     record the demo units before a restart step
+#   after      compare the demo units with "before", check the expected restarts
+#   cleanup    remove every demo resource, unit and file
+- name: Fail █ Use tasks_from
+  ansible.builtin.fail:
+    msg: ha_engine_demo_tools is a set of helpers, include it with tasks_from (see tasks/main.yml).

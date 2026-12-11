@@ -1,0 +1,40 @@
+---
+# Inventory group of the HA management nodes (same as ha_engine_cluster_group).
+ha_engine_demo_tools_cluster_group: ha_management
+
+# Systemd units of the demo services, one per demo role.
+ha_engine_demo_tools_units:
+  - hae-demo-db
+  - hae-demo-cache
+  - hae-demo-proxy
+  - hae-demo-web
+  - hae-demo-report
+
+# Pacemaker groups of the demo, dependents first (deletion order).
+ha_engine_demo_tools_groups:
+  - hae-demo-report
+  - hae-demo-frontend
+  - hae-demo-backend
+
+# Role that declares each resource of the demo (shown by tasks_from: show).
+ha_engine_demo_tools_owners:
+  vip-hae-demo: ha_engine_demo_backend
+  service-hae-demo-db: ha_engine_demo_backend
+  service-hae-demo-proxy: ha_engine_demo_proxy
+  service-hae-demo-cache: ha_engine_demo_cache
+  service-hae-demo-web: ha_engine_demo_web
+  service-hae-demo-report: ha_engine_demo_report
+
+# Unit installed by tasks_from: unit.
+ha_engine_demo_tools_unit: ""
+
+# Units a step is expected to restart (tasks_from: after). Undefined: no check.
+# ha_engine_demo_tools_expected: []
+
+# Unit the generic handler restarts in a restart step (tasks_from: after):
+# marked "↻ handler" on the schema, the other restarted units "↻ pacemaker".
+# ha_engine_demo_tools_handler: hae-demo-db
+
+# Result of the last restart step, on the first node of the cluster group:
+# written by tasks_from: after, read by tasks_from: show.
+ha_engine_demo_tools_last_file: /etc/hae-demo/last-restart.json

@@ -1,0 +1,176 @@
+{#-
+  Schema of the demo, as the cluster runs it now (tasks_from: show).
+
+  Inputs, read by show.yml:
+    ha_engine_demo_tools_members      group -> members, in start order
+    ha_engine_demo_tools_nodes        resource -> node it runs on ('' : stopped)
+    ha_engine_demo_tools_cons         lines of the constraints section of the CIB
+    ha_engine_demo_tools_all_states   systemd state of each unit on each node
+    ha_engine_demo_tools_last         result of the last restart step ({} : none)
+    ha_engine_demo_tools_marked       units still running from that restart
+
+  Layout (the topology of the demo):
+
+    ┌─ hae-demo-backend ──────────────────────┐
+    │ members, in start order                  │
+    └──┬───────────────────────────┬──────────┘
+       ▼ start_after               ▼ start_after
+    ┌─ hae-demo-frontend ─┐ ◄──── ┌─ hae-demo-report ─┐
+    └─────────────────────┘       └───────────────────┘
+-#}
+{%- set g_back = 'hae-demo-backend' -%}
+{%- set g_front = 'hae-demo-frontend' -%}
+{%- set g_rep = 'hae-demo-report' -%}
+{%- set members = ha_engine_demo_tools_members -%}
+{%- set nodes = ha_engine_demo_tools_nodes | default({}) -%}
+{%- set cons = ha_engine_demo_tools_cons -%}
+{%- set states = ha_engine_demo_tools_all_states -%}
+{%- set owners = ha_engine_demo_tools_owners -%}
+{%- set last = ha_engine_demo_tools_last | default({}) -%}
+{%- set marked = ha_engine_demo_tools_marked | default([]) -%}
+
+{#- "↻ handler" or "↻ pacemaker": restarted by the last restart step. -#}
+{%- macro mark(id) -%}
+{%- set unit = id | regex_replace('^service-', '') -%}
+{%- if unit in marked -%}
+↻ {{ 'handler' if unit == last.handler | default('') else 'pacemaker' }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- "● node  since hh:mm:ss" or "○ stopped" -#}
+{%- macro where(id) -%}
+{%- set node = nodes[id] | default('') -%}
+{%- if node -%}
+{%- set since = states | selectattr('unit', 'equalto', id | regex_replace('^service-', ''))
+                       | selectattr('node', 'equalto', node) | selectattr('active')
+                       | map(attribute='since') | first | default('') -%}
+● {{ node }}{{ ('  since ' ~ since) if since else '' }}
+{%- else -%}
+○ stopped
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Lines of a box: a title in the top border, then the rows. -#}
+{%- macro box(title, rows, min_width=0) -%}
+{%- set w = ((rows | map('length') | list) + [title | length + 2, min_width]) | max -%}
+┌─ {{ title }} {{ '─' * (w - (title | length) - 1) }}┐
+{% for row in rows %}
+│ {{ row }}{{ ' ' * (w - (row | length)) }} │
+{% endfor %}
+└{{ '─' * (w + 2) }}┘
+{%- endmacro -%}
+
+{#- Constraints between the groups, read from the CIB. -#}
+{%- macro attr(line, name) -%}
+{{ line | regex_replace('^.* ' ~ name ~ '="', '') | regex_replace('".*$', '') }}
+{%- endmacro -%}
+{%- macro order_kind(then) -%}
+{%- set line = cons | select('search', '<rsc_order ')
+                    | select('search', 'first="' ~ g_back ~ '"')
+                    | select('search', 'then="' ~ then ~ '"') | first | default('') -%}
+{%- if line -%}{{ attr(line, 'kind') if ' kind="' in line else 'Mandatory' }}{%- endif -%}
+{%- endmacro -%}
+{%- set k_front = order_kind(g_front) -%}
+{%- set k_rep = order_kind(g_rep) -%}
+{%- set coloc = cons | select('search', '<rsc_colocation ')
+                     | select('search', ' rsc="' ~ g_rep ~ '"')
+                     | select('search', 'with-rsc="' ~ g_front ~ '"') | first | default('') -%}
+{%- set locs = cons | select('search', '<rsc_location ')
+                    | select('search', ' rsc="' ~ g_front ~ '"') | list -%}
+
+{#- Rows of the groups. -#}
+{%- set back = members[g_back] | default([]) -%}
+{%- set id_w = (back | map('length') | list + [1]) | max -%}
+{%- set ns = namespace(rows=[], where_w=1, mark_w=0) -%}
+{%- for id in back -%}
+{%-   set ns.where_w = [ns.where_w, where(id) | length] | max -%}
+{%-   set ns.mark_w = [ns.mark_w, (mark(id) or '') | length] | max -%}
+{%- endfor -%}
+{%- set where_w = ns.where_w -%}
+{%- set mark_w = (ns.mark_w + 2) if ns.mark_w else 0 -%}
+{%- for id in back -%}
+{%-   set ns.rows = ns.rows + ['%d %-*s  %-*s  %-*s%s' | format(loop.index, id_w, id, where_w, where(id),
+                                                               mark_w, mark(id) or '', owners[id] | default(''))] -%}
+{%- endfor -%}
+{%- set back_rows = ns.rows or ['(not created)'] -%}
+{%- macro side_rows(group) -%}
+{%- for id in members[group] | default([]) -%}
+{{ id }}|{{ where(id) }}{{ ('  ' ~ mark(id)) if (mark(id) or '') else '' }}|{{ owners[id] | default('') }}|
+{%- else -%}
+(not created)|
+{%- endfor -%}
+{%- endmacro -%}
+{%- set front_rows = side_rows(g_front).split('|') | reject('equalto', '') | list -%}
+{%- set rep_rows = side_rows(g_rep).split('|') | reject('equalto', '') | list -%}
+
+{#- Bottom row: frontend, gap with the colocation, report. -#}
+{%- set front_lines = (box(g_front, front_rows) | trim).splitlines() -%}
+{%- set rep_lines = (box(g_rep, rep_rows) | trim).splitlines() -%}
+{%- set front_w = front_lines[0] | length -%}
+{%- set c_text = (' ' ~ attr(coloc, 'score') ~ ' ') if coloc else '' -%}
+{%- set gap = [c_text | length + 6, 17] | max -%}
+{%- set a1 = 4 -%}
+{%- set a2 = front_w + gap + 4 -%}
+
+{#- Top row: the backend, wide enough for the two arrows. -#}
+{%- set back_lines = (box(g_back, back_rows, a2 - 1) | trim).splitlines() -%}
+{%- set bottom = back_lines[-1] -%}
+{%- if k_front -%}{%- set bottom = bottom[:a1] ~ '┬' ~ bottom[a1 + 1:] -%}{%- endif -%}
+{%- if k_rep -%}{%- set bottom = bottom[:a2] ~ '┬' ~ bottom[a2 + 1:] -%}{%- endif -%}
+
+{#- Arrows of the orders, with their kind. -#}
+{%- macro arrows(c1, t1, c2, t2) -%}
+{{ '%-*s' | format(a2, ' ' * a1 ~ (c1 if k_front else ' ') ~ ' ' ~ (t1 if k_front else '')) }}{{ c2 if k_rep else '' }} {{ t2 if k_rep else '' }}
+{%- endmacro -%}
+{%- set line_front = '│' if k_front == 'Mandatory' else '┆' -%}
+{%- set line_rep = '│' if k_rep == 'Mandatory' else '┆' -%}
+
+{#- Under the bottom boxes: the location of the frontend and the colocation. -#}
+{%- set ns = namespace(lf=[], lr=[]) -%}
+{%- for line in locs -%}
+{%-   set score = attr(line, 'score') -%}
+{%-   set ns.lf = ns.lf + [('avoids ' if score.startswith('-') else 'prefers ') ~ attr(line, 'node') ~ ' (' ~ score ~ ')'] -%}
+{%- endfor -%}
+{%- if coloc -%}
+{%-   set ns.lr = ['never with ' ~ g_front] if attr(coloc, 'score') == '-INFINITY' else ['colocated with ' ~ g_front ~ ' (' ~ attr(coloc, 'score') ~ ')'] -%}
+{%- endif -%}
+
+{#- Output. -#}
+{%- set ns = namespace(out=[], lf=ns.lf, lr=ns.lr) -%}
+{%- if last -%}
+{%-   set ns.out = ['Last restart step: ' ~ last.step ~ ' (' ~ last.at ~ ')',
+                    '  restarted: ' ~ (last.restarted | join(', ') or 'none'), ''] -%}
+{%- endif -%}
+{%- set ns.out = ns.out + back_lines[:-1] + [bottom] -%}
+{%- if k_front or k_rep -%}
+{%-   set ns.out = ns.out + [arrows(line_front, 'start_after', line_rep, 'start_after'),
+                             arrows(line_front, k_front, line_rep, k_rep),
+                             arrows('▼', '', '▼', '')] -%}
+{%- else -%}
+{%-   set ns.out = ns.out + ['  (no order between the groups)'] -%}
+{%- endif -%}
+{%- for i in range([front_lines | length, rep_lines | length] | max) -%}
+{%-   set left = front_lines[i] | default(' ' * front_w) -%}
+{%-   if coloc and i == 1 -%}
+{%-     set mid = '◄──' ~ c_text ~ '─' * (gap - 3 - (c_text | length)) -%}
+{%-   elif coloc and i == 2 -%}
+{%-     set mid = '  colocation' ~ ' ' * (gap - 12) -%}
+{%-   else -%}
+{%-     set mid = ' ' * gap -%}
+{%-   endif -%}
+{%-   set ns.out = ns.out + [left ~ mid ~ (rep_lines[i] | default(''))] -%}
+{%- endfor -%}
+{%- for i in range([ns.lf | length, ns.lr | length] | max) -%}
+{%-   set ns.out = ns.out + ['%-*s' | format(front_w + gap, '  ' ~ (ns.lf[i] | default(''))) ~ '  ' ~ (ns.lr[i] | default(''))] -%}
+{%- endfor -%}
+{%- set ns.out = ns.out + ['', '● running   ○ stopped   │ Mandatory order   ┆ Optional order   since: start time of the unit (systemd)'] -%}
+{%- if last -%}
+{%-   set ns.out = ns.out + ['↻ handler    restarted by the generic handler of its role, in the last restart step',
+                             '↻ pacemaker  restarted by pacemaker in the same step: after the handler restart in the group, or start_after Mandatory'] -%}
+{%-   if (last.restarted | difference(marked)) -%}
+{%-     set ns.out = ns.out + ['  (not marked: ' ~ (last.restarted | difference(marked) | join(', ')) ~ ', restarted or stopped again since)'] -%}
+{%-   endif -%}
+{%- endif -%}
+{% for line in ns.out %}
+{{ line | regex_replace(' +$', '') }}
+{% endfor %}

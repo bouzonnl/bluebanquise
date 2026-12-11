@@ -1,0 +1,4 @@
+---
+# Configuration of hae-demo-web. A new value changes the configuration file,
+# which restarts the service (07-restart-web.yml).
+ha_engine_demo_web_revision: initial

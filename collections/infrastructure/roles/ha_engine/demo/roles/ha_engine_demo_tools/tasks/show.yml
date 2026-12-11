@@ -1,0 +1,87 @@
+---
+# Print the demo as pacemaker and systemd see it: a schema of the groups,
+# their members in start order, where each resource runs and since when,
+# and the constraints between the groups.
+- name: Include_tasks █ Read the state of the demo units
+  ansible.builtin.include_tasks: snapshot.yml
+
+- name: Command █ Read the groups of the cluster
+  ansible.builtin.command:
+    cmd: pcs resource group list
+  register: ha_engine_demo_tools_groups_raw
+  changed_when: false
+  run_once: true
+
+- name: Command █ Read the constraints of the cluster
+  ansible.builtin.command:
+    argv: [cibadmin, --query, --scope, constraints]
+  register: ha_engine_demo_tools_constraints_raw
+  changed_when: false
+  failed_when: ha_engine_demo_tools_constraints_raw.rc not in [0, 6, 105]
+  run_once: true
+
+- name: Set_fact █ Keep the groups of the demo
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_members: >-
+      {{ ha_engine_demo_tools_members | default({}) | combine({
+           item: (ha_engine_demo_tools_groups_raw.stdout_lines
+                  | select('match', '^ *' ~ item ~ ':')
+                  | map('regex_replace', '^[^:]*:', '')
+                  | first | default('')).split() }) }}
+  loop: "{{ ha_engine_demo_tools_groups | reverse | list }}"
+  run_once: true
+
+# "resource <id> is running on: <node>", or "resource <id> is NOT running".
+- name: Command █ Locate the resources of the demo
+  ansible.builtin.command:
+    argv: [crm_resource, --locate, --resource, "{{ item }}"]
+  loop: "{{ ha_engine_demo_tools_members.values() | flatten }}"
+  register: ha_engine_demo_tools_locate
+  changed_when: false
+  failed_when: false
+  run_once: true
+
+- name: Set_fact █ Keep the node of each resource of the demo
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_nodes: >-
+      {{ ha_engine_demo_tools_nodes | default({}) | combine({
+           item.item: (item.stdout_lines | select('search', 'running on: ')
+                       | map('regex_replace', '^.*running on: *', '')
+                       | first | default('')).split()[:1] | join }) }}
+  loop: "{{ ha_engine_demo_tools_locate.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  run_once: true
+
+# Written by after.yml at the end of each restart step.
+- name: Slurp █ Read the result of the last restart step
+  ansible.builtin.slurp:
+    src: "{{ ha_engine_demo_tools_last_file }}"
+  register: ha_engine_demo_tools_last_raw
+  failed_when: false
+  delegate_to: "{{ groups[ha_engine_demo_tools_cluster_group][0] }}"
+  run_once: true
+
+# A unit keeps its mark while it runs from that restart: same node, same
+# start time. Restarted again since, by anything, it loses it.
+- name: Set_fact █ Find the units still running from the last restart step
+  vars:
+    _all: "{{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}"
+    _last: >-
+      {{ (ha_engine_demo_tools_last_raw.content | b64decode | from_json)
+         if ha_engine_demo_tools_last_raw.content is defined else {} }}
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_last: "{{ _last }}"
+    ha_engine_demo_tools_marked: >-
+      {{ _all | selectattr('active') | selectattr('sig', 'in', _last.sigs | default([]))
+         | map(attribute='unit') | unique | list }}
+  run_once: true
+
+- name: Debug █ Schema of the demo
+  vars:
+    ha_engine_demo_tools_cons: "{{ ha_engine_demo_tools_constraints_raw.stdout_lines }}"
+    ha_engine_demo_tools_all_states: >-
+      {{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}
+  ansible.builtin.debug:
+    msg: "{{ lookup('ansible.builtin.template', 'status.j2') }}"
+  run_once: true

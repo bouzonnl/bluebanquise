@@ -1,0 +1,23 @@
+---
+# Every step of the demo, in order, on a cluster without the demo
+# (run 99-cleanup.yml first if needed).
+- name: Step 1 | "after" is a precondition
+  ansible.builtin.import_playbook: 01-after-precondition.yml
+
+- name: Step 2 | A role creates its group with ha_engine
+  ansible.builtin.import_playbook: 02-create-group.yml
+
+- name: Step 3 | Several roles extend the same group
+  ansible.builtin.import_playbook: 03-extend-group.yml
+
+- name: Step 4 | Constraints between groups
+  ansible.builtin.import_playbook: 04-constraints.yml
+
+- name: Step 5 | Restart hae-demo-db with the generic handler
+  ansible.builtin.import_playbook: 05-restart-db.yml
+
+- name: Step 6 | Restart hae-demo-proxy with the generic handler
+  ansible.builtin.import_playbook: 06-restart-proxy.yml
+
+- name: Step 7 | Restart hae-demo-web with the generic handler
+  ansible.builtin.import_playbook: 07-restart-web.yml

@@ -1,0 +1,37 @@
+---
+# Install a demo service: a systemd unit that does nothing. It is never
+# enabled nor started here: pacemaker starts it, through its systemd:<unit>
+# resource, on the node it chooses.
+- name: File █ Create the configuration directory of the demo
+  ansible.builtin.file:
+    path: /etc/hae-demo
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy █ Install the unit {{ ha_engine_demo_tools_unit }}
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ ha_engine_demo_tools_unit }}.service
+    content: |
+      # Managed by Ansible (ha_engine demo): local changes are overwritten.
+      # Demo service of the bluebanquise.infrastructure.ha_engine role.
+      # It does nothing: pacemaker starts and restarts it.
+      [Unit]
+      Description=ha_engine demo service {{ ha_engine_demo_tools_unit }}
+
+      [Service]
+      Type=simple
+      EnvironmentFile=-/etc/hae-demo/{{ ha_engine_demo_tools_unit }}.conf
+      ExecStart=/usr/bin/sleep infinity
+    owner: root
+    group: root
+    mode: "0644"
+  register: ha_engine_demo_tools_unit_file
+
+# Not a handler: the resource is registered, and pacemaker starts the unit,
+# later in this play: systemd must know the unit before that.
+- name: Systemd █ Reload systemd configuration
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: ha_engine_demo_tools_unit_file is changed  # noqa: no-handler

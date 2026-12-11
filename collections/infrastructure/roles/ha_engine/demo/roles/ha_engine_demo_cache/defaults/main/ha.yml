@@ -1,0 +1,18 @@
+---
+# Pacemaker resources of ha_engine_demo_cache, registered by ha_engine.
+#
+# The role does not own a group: it extends hae-demo-backend, the group of
+# ha_engine_demo_backend. "after" lists the members it needs:
+#   - precondition: ha_engine fails, and creates nothing, if one of them is
+#     not a member of the group yet (01-after-precondition.yml);
+#   - position: the first resource of the role is placed right after the
+#     last one of the list. The cache sits after the database, so a restart
+#     of the database restarts the cache (05-restart-db.yml).
+ha_engine_demo_cache_ha:
+  - group: hae-demo-backend
+    after: [service-hae-demo-db]
+    resources: "{{ ha_engine_demo_cache_ha_resources }}"
+
+ha_engine_demo_cache_ha_resources:
+  - id: service-hae-demo-cache
+    type: systemd:hae-demo-cache

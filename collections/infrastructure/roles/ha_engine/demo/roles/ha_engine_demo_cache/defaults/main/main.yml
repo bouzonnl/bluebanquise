@@ -1,0 +1,3 @@
+---
+# Configuration of hae-demo-cache. A new value restarts the service.
+ha_engine_demo_cache_revision: initial
