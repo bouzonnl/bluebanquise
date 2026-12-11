@@ -21,6 +21,33 @@
   changed_when: false
   run_once: true
 
+# Only the HA off steps enable the units, and systemd would then run them
+# next to pacemaker. One unit at a time: systemctl prints nothing on stdout
+# for a unit not installed. "static" (no [Install] section, units of older
+# versions of the demo) is not enabled.
+- name: Command █ Look for demo units enabled in systemd
+  ansible.builtin.command:
+    argv: [systemctl, is-enabled, "{{ item }}.service"]
+  loop: "{{ ha_engine_demo_tools_units }}"
+  register: ha_engine_demo_tools_enabled_probe
+  changed_when: false
+  failed_when: false
+  run_once: true
+
+- name: Assert █ Check systemd does not run the demo
+  vars:
+    _enabled: >-
+      {{ ha_engine_demo_tools_enabled_probe.results | selectattr('stdout', 'equalto', 'enabled')
+         | map(attribute='item') | list }}
+  ansible.builtin.assert:
+    that:
+      - _enabled | length == 0
+    fail_msg: >-
+      Demo units enabled in systemd, by the HA off steps: {{ _enabled | join(', ') }}.
+      Systemd and pacemaker would both run the demo services. Run 99-cleanup.yml first.
+    quiet: true
+  run_once: true
+
 - name: Command █ Read the resource defaults
   ansible.builtin.command:
     argv: [cibadmin, --query, --scope, rsc_defaults]

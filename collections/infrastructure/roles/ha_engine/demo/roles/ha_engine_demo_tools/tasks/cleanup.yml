@@ -1,16 +1,40 @@
 ---
+# pcs missing or the cluster stopped: no demo group to delete.
+- name: Command █ Look for the demo groups in pacemaker
+  ansible.builtin.command:
+    cmd: pcs resource group list
+  register: ha_engine_demo_tools_cleanup_groups
+  changed_when: false
+  failed_when: false
+  run_once: true
+
 # Deleting a group deletes its resources and every constraint that refers
-# to it. Dependents first.
+# to it. Dependents first, and only the groups pacemaker holds: pcs fails on
+# a missing one, with a message that changes across versions.
 - name: Command █ Delete the demo groups
+  vars:
+    _existing: >-
+      {{ ha_engine_demo_tools_cleanup_groups.stdout_lines | default([])
+         | map('regex_replace', ':.*$', '') | map('trim') | list }}
   ansible.builtin.command:
     cmd: pcs resource delete {{ item }}
-  loop: "{{ ha_engine_demo_tools_groups }}"
-  register: ha_engine_demo_tools_delete
-  changed_when: ha_engine_demo_tools_delete.rc == 0
-  failed_when:
-    - ha_engine_demo_tools_delete.rc != 0
-    - "'does not exist' not in ha_engine_demo_tools_delete.stderr"
+  loop: "{{ ha_engine_demo_tools_groups | select('in', _existing) | list }}"
+  changed_when: true
+  when: ha_engine_demo_tools_cleanup_groups.rc | default(1) == 0
   run_once: true
+
+# HA off, systemd runs the units: stop and disable them. Tolerates units
+# already removed.
+- name: Systemd █ Stop and disable the demo units
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ ha_engine_demo_tools_units }}"
+  register: ha_engine_demo_tools_units_stopped
+  failed_when:
+    - ha_engine_demo_tools_units_stopped is failed
+    - "'Could not find' not in ha_engine_demo_tools_units_stopped.msg | default('')"
 
 - name: File █ Remove the demo units
   ansible.builtin.file:

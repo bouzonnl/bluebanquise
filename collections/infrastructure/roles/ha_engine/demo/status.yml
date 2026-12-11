@@ -1,13 +1,19 @@
 ---
-# Show the demo at any time, as a schema drawn from the live cluster: the
-# groups and their members in start order, where each resource runs and
-# since when, and the constraints between the groups.
+# Show the demo at any time, in the mode it runs in:
+#   - HA (steps 1 to 7): a schema drawn from the live cluster, the groups and
+#     their members in start order, where each resource runs and since
+#     when, and the constraints between the groups;
+#   - HA off (steps 10 and 11): the systemd state of each demo unit on each
+#     node.
+# The services restarted by the last restart step are marked.
+# Runs on every HA node; if the HA off steps ran on other nodes, pass them:
+# -e ha_engine_demo_hosts=...
 - name: Status | ha_engine demo
-  hosts: ha_management
+  hosts: "{{ ha_engine_demo_hosts | default('ha_management') }}"
   gather_facts: false
   become: true
   tasks:
     - name: Include_role █ Show the demo
       ansible.builtin.include_role:
         name: ha_engine_demo_tools
-        tasks_from: show
+        tasks_from: status

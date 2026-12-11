@@ -1,0 +1,78 @@
+{#-
+  The demo with HA off (tasks_from: show_no_ha): one row per unit, one
+  column per node, as systemd runs them.
+
+  Inputs, read by show_no_ha.yml:
+    ha_engine_demo_tools_all_states   systemd state of each unit on each node
+    ha_engine_demo_tools_pcs_probe    output of pcs resource config
+    ha_engine_demo_tools_last         result of the last restart step ({} : none)
+    ha_engine_demo_tools_marked_sigs  unit@node@start still running from it
+-#}
+{%- set units = ha_engine_demo_tools_units -%}
+{%- set states = ha_engine_demo_tools_all_states -%}
+{#- The nodes that run demo units (all the nodes of the play if none): the
+    HA off steps run on one node, status.yml on every HA node. -#}
+{%- set running = states | selectattr('active') | map(attribute='node') | unique | list -%}
+{%- set hosts = ansible_play_hosts | select('in', running) | list or ansible_play_hosts -%}
+{%- set probe = ha_engine_demo_tools_pcs_probe -%}
+{%- set last = ha_engine_demo_tools_last | default({}) -%}
+{%- set msigs = ha_engine_demo_tools_marked_sigs | default([]) -%}
+
+{#- "● since hh:mm:ss  ↻ handler" or "○ stopped" -#}
+{%- macro cell(u, h) -%}
+{%- set r = states | selectattr('unit', 'equalto', u) | selectattr('node', 'equalto', h) | first | default({}) -%}
+{%- if r.active | default(false) -%}
+● since {{ r.since }}{{ ('  ↻ ' ~ ('handler' if u == last.handler | default('') else 'restarted')) if r.sig in msigs else '' }}
+{%- else -%}
+○ stopped
+{%- endif -%}
+{%- endmacro -%}
+
+{%- set ns = namespace(cw=0, rows=[]) -%}
+{%- for h in hosts -%}
+{%-   set ns.cw = [ns.cw, h | length] | max -%}
+{%-   for u in units -%}
+{%-     set ns.cw = [ns.cw, cell(u, h) | length] | max -%}
+{%-   endfor -%}
+{%- endfor -%}
+{%- set uw = (units | map('length') | list + [4]) | max -%}
+{%- set ns2 = namespace(line='%-*s' | format(uw, 'unit')) -%}
+{%- for h in hosts -%}
+{%-   set ns2.line = ns2.line ~ '   ' ~ ('%-*s' | format(ns.cw, h)) -%}
+{%- endfor -%}
+{%- set ns.rows = [ns2.line] -%}
+{%- for u in units -%}
+{%-   set ns2 = namespace(line='%-*s' | format(uw, u)) -%}
+{%-   for h in hosts -%}
+{%-     set ns2.line = ns2.line ~ '   ' ~ ('%-*s' | format(ns.cw, cell(u, h))) -%}
+{%-   endfor -%}
+{%-   set ns.rows = ns.rows + [ns2.line] -%}
+{%- endfor -%}
+{%- set w = (ns.rows | map('length') | list + [10]) | max -%}
+
+{%- set ns = namespace(out=[], rows=ns.rows) -%}
+{%- if probe.rc | default(1) != 0 -%}
+{%-   set pcs = 'pacemaker: not running here' -%}
+{%- elif 'hae-demo' in probe.stdout | default('') -%}
+{%-   set pcs = 'pacemaker: holds hae-demo resources! pacemaker and systemd both run the demo: run 99-cleanup.yml' -%}
+{%- else -%}
+{%-   set pcs = 'pacemaker: no hae-demo resource, ha_engine registered nothing' -%}
+{%- endif -%}
+{%- set ns.out = ['HA off: systemd runs the demo services on ' ~ (hosts | join(', ')), pcs, ''] -%}
+{%- if last -%}
+{%-   set ns.out = ns.out + ['Last restart step: ' ~ last.step ~ ' (' ~ last.at ~ ')',
+                             '  restarted: ' ~ (last.restarted | join(', ') or 'none'), ''] -%}
+{%- endif -%}
+{%- set ns.out = ns.out + ['┌─ systemd ' ~ '─' * (w - 8) ~ '┐'] -%}
+{%- for row in ns.rows -%}
+{%-   set ns.out = ns.out + ['│ ' ~ row ~ ' ' * (w - (row | length)) ~ ' │'] -%}
+{%- endfor -%}
+{%- set ns.out = ns.out + ['└' ~ '─' * (w + 2) ~ '┘', '',
+                           '● running   ○ stopped   since: start time of the unit (systemd)'] -%}
+{%- if last -%}
+{%-   set ns.out = ns.out + ['↻ handler  restarted by the generic handler of its role: systemctl restart',
+                             'Without pacemaker, nothing chains the restarts: the handler restarts its own service only.'] -%}
+{%- endif -%}
+{% for line in ns.out %}
+{{ line | regex_replace(' +$', '') }}
+{% endfor %}

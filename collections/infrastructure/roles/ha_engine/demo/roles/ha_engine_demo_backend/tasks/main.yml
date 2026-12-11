@@ -5,6 +5,7 @@
 #   2. install the service on every node;
 #   3. register the pacemaker resources with ha_engine;
 #   4. configure the service: a change notifies "Restart service <unit>".
+#   5. HA off, start and enable the service: the role owns it.
 
 - name: Import_role █ Load the generic restart handler of hae-demo-db
   ansible.builtin.import_role:
@@ -40,3 +41,12 @@
     group: root
     mode: "0644"
   notify: Restart service hae-demo-db
+
+# HA off (bb_start_services: true), the role owns its service, as SMC roles
+# do. In HA (bb_start_services: false), pacemaker starts it, on one node.
+- name: Service █ Start and enable hae-demo-db
+  ansible.builtin.service:
+    name: hae-demo-db
+    state: started
+    enabled: true
+  when: bb_start_services | default(true) | bool

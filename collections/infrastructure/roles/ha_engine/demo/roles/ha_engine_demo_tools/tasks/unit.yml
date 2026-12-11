@@ -16,7 +16,8 @@
     content: |
       # Managed by Ansible (ha_engine demo): local changes are overwritten.
       # Demo service of the bluebanquise.infrastructure.ha_engine role.
-      # It does nothing: pacemaker starts and restarts it.
+      # It does nothing. HA: pacemaker starts and restarts it, the unit
+      # stays disabled. HA off: its role enables and starts it.
       [Unit]
       Description=ha_engine demo service {{ ha_engine_demo_tools_unit }}
 
@@ -24,6 +25,9 @@
       Type=simple
       EnvironmentFile=-/etc/hae-demo/{{ ha_engine_demo_tools_unit }}.conf
       ExecStart=/usr/bin/sleep infinity
+
+      [Install]
+      WantedBy=multi-user.target
     owner: root
     group: root
     mode: "0644"

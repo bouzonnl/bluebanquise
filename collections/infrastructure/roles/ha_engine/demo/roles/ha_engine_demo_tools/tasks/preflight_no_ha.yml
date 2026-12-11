@@ -1,0 +1,33 @@
+---
+# HA off: systemd owns the demo services. Pacemaker must not run them too.
+- name: Assert █ Check the playbook runs with HA off
+  ansible.builtin.assert:
+    that:
+      - not (bb_ha_start_services | default(false) | bool)
+      - bb_start_services | default(true) | bool
+    fail_msg: >-
+      The HA off steps run as on a cluster without HA (bb_ha_start_services:
+      false, bb_start_services: true) (got: bb_ha_start_services={{
+      bb_ha_start_services | default('undefined') }}, bb_start_services={{
+      bb_start_services | default('undefined') }}).
+    quiet: true
+  run_once: true
+
+# pcs missing or the cluster stopped: nothing to check.
+- name: Command █ Look for demo resources in pacemaker
+  ansible.builtin.command:
+    cmd: pcs resource config
+  register: ha_engine_demo_tools_pcs_probe
+  changed_when: false
+  failed_when: false
+  run_once: true
+
+- name: Assert █ Check pacemaker does not run the demo
+  ansible.builtin.assert:
+    that:
+      - "'hae-demo' not in ha_engine_demo_tools_pcs_probe.stdout | default('')"
+    fail_msg: >-
+      Pacemaker still holds the HA demo (hae-demo-* resources): pacemaker and
+      systemd would both run the demo services. Run 99-cleanup.yml first.
+    quiet: true
+  run_once: true

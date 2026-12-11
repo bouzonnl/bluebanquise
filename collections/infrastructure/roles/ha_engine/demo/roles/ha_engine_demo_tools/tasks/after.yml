@@ -21,8 +21,8 @@
     ha_engine_demo_tools_untouched: "{{ ha_engine_demo_tools_units | difference(_restarted) | sort }}"
   run_once: true
 
-# Kept for status.yml, which marks these units on the schema while they
-# run from this restart.
+# Kept for status.yml, which marks these units while they run from this
+# restart.
 - name: Copy █ Record the units restarted by the step
   ansible.builtin.copy:
     dest: "{{ ha_engine_demo_tools_last_file }}"
@@ -35,11 +35,11 @@
       handler: "{{ ha_engine_demo_tools_handler | default('') }}"
       restarted: "{{ ha_engine_demo_tools_restarted }}"
       sigs: "{{ ha_engine_demo_tools_restarted_sigs }}"
-  delegate_to: "{{ groups[ha_engine_demo_tools_cluster_group][0] }}"
+  delegate_to: "{{ ha_engine_demo_tools_record_host }}"
   run_once: true
 
 - name: Include_tasks █ Show the demo, with the restarted units marked
-  ansible.builtin.include_tasks: show.yml
+  ansible.builtin.include_tasks: "{{ 'show.yml' if ha_engine_demo_tools_ha | bool else 'show_no_ha.yml' }}"
 
 - name: Assert █ The step restarted the expected units, and only them
   ansible.builtin.assert:

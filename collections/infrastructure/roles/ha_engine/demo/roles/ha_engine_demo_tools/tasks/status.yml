@@ -1,0 +1,35 @@
+---
+# Show the demo in the mode it runs in:
+#   - HA, the schema of the pacemaker groups (show.yml), when pacemaker
+#     holds the demo groups, or when nothing runs the demo yet;
+#   - HA off, the systemd view (show_no_ha.yml), when the demo units are
+#     enabled in systemd (only the HA off steps enable them), or when
+#     pacemaker is not running.
+- name: Command █ Look for the demo groups in pacemaker
+  ansible.builtin.command:
+    cmd: pcs resource group list
+  register: ha_engine_demo_tools_status_groups
+  changed_when: false
+  failed_when: false
+  run_once: true
+
+# One line per unit: enabled, disabled, static...
+- name: Command █ Look for demo units enabled in systemd
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', 'is-enabled'] + ha_engine_demo_tools_units | map('regex_replace', '$', '.service') | list }}"
+  register: ha_engine_demo_tools_status_enabled
+  changed_when: false
+  failed_when: false
+  run_once: true
+
+# HA: demo groups in pacemaker, or pacemaker running and no unit enabled.
+- name: Set_fact █ Choose the view of the demo
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_ha: >-
+      {{ ('hae-demo-' in ha_engine_demo_tools_status_groups.stdout | default(''))
+         or (ha_engine_demo_tools_status_groups.rc | default(1) == 0
+             and 'enabled' not in ha_engine_demo_tools_status_enabled.stdout_lines | default([])) }}
+  run_once: true
+
+- name: Include_tasks █ Show the demo
+  ansible.builtin.include_tasks: "{{ 'show.yml' if ha_engine_demo_tools_ha | bool else 'show_no_ha.yml' }}"

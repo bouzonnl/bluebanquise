@@ -1,0 +1,79 @@
+---
+# Step 10 - HA off: the same roles, unchanged, without pacemaker.
+#
+# As on a cluster without HA (bb_ha_start_services: false,
+# bb_start_services: true), the five roles run again, with no change to
+# their code. ha_engine registers nothing, and each role starts and enables
+# its own service with systemd.
+#
+# ha_engine_demo_cache runs first, before the owner of its group: with HA
+# off there is no group to join, and "after" is not checked (step 1 refused
+# the same role).
+#
+# Runs on the first HA node only (mgt1), as one node of a cluster without
+# HA; other nodes (each one then runs every service):
+#   -e ha_engine_demo_hosts=mgt2   or   -e ha_engine_demo_hosts=fn_management
+# Pacemaker must not hold the HA demo: run 99-cleanup.yml first.
+- name: Step 10 | HA off - deploy the same roles, systemd runs the services
+  hosts: "{{ ha_engine_demo_hosts | default('ha_management[0]') }}"
+  gather_facts: false
+  become: true
+  vars:
+    # As on a cluster without HA: each role owns its service.
+    bb_start_services: true
+    bb_ha_start_services: false
+  tasks:
+    - name: Include_role █ Check the demo runs with HA off
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight_no_ha
+
+    - name: Include_role █ Run ha_engine_demo_cache first, "after" is not checked
+      ansible.builtin.include_role:
+        name: ha_engine_demo_cache
+
+    - name: Include_role █ Run ha_engine_demo_proxy
+      ansible.builtin.include_role:
+        name: ha_engine_demo_proxy
+
+    - name: Include_role █ Run ha_engine_demo_backend
+      ansible.builtin.include_role:
+        name: ha_engine_demo_backend
+
+    - name: Include_role █ Run ha_engine_demo_web
+      ansible.builtin.include_role:
+        name: ha_engine_demo_web
+
+    - name: Include_role █ Run ha_engine_demo_report
+      ansible.builtin.include_role:
+        name: ha_engine_demo_report
+
+    - name: Meta █ Run the handlers now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Include_role █ Show the demo
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: show_no_ha
+
+    # ha_engine_demo_tools_where (fact of show_no_ha): unit -> nodes running it.
+    - name: Assert █ Systemd runs every demo service on the node
+      ansible.builtin.assert:
+        that:
+          - item.value | sort == ansible_play_hosts | sort
+        fail_msg: >-
+          {{ item.key }} runs on {{ item.value | to_json }}, expected on
+          {{ ansible_play_hosts | to_json }}.
+        quiet: true
+      loop: "{{ ha_engine_demo_tools_where | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      run_once: true  # noqa: run-once[task]
+
+    - name: Assert █ Ha_engine registered nothing in pacemaker
+      ansible.builtin.assert:
+        that:
+          - "'hae-demo' not in ha_engine_demo_tools_pcs_probe.stdout | default('')"
+        fail_msg: Pacemaker holds hae-demo resources, ha_engine should register nothing with HA off.
+        success_msg: Pacemaker holds no hae-demo resource.
+      run_once: true  # noqa: run-once[task]

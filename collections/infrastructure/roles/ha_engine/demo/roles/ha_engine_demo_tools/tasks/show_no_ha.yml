@@ -1,0 +1,36 @@
+---
+# Print the demo with HA off: the systemd state of each unit on each node,
+# whether pacemaker holds a demo resource, and the units restarted by the
+# last restart step.
+- name: Include_tasks █ Read the state of the demo units
+  ansible.builtin.include_tasks: snapshot.yml
+
+- name: Command █ Look for demo resources in pacemaker
+  ansible.builtin.command:
+    cmd: pcs resource config
+  register: ha_engine_demo_tools_pcs_probe
+  changed_when: false
+  failed_when: false
+  run_once: true
+
+- name: Include_tasks █ Read the units restarted by the last restart step
+  ansible.builtin.include_tasks: last.yml
+
+# Printed in color by the callback of the demo (callback_plugins/).
+- name: Set_fact █ Draw the demo with HA off
+  vars:
+    ha_engine_demo_tools_all_states: >-
+      {{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_screen:
+      text: "{{ lookup('ansible.builtin.template', 'status_no_ha.j2') }}"
+      hot: "{{ ha_engine_demo_tools_marked }}"
+      chain: false
+  run_once: true
+
+# Without the callback (callback_plugins/ not copied with the playbooks).
+- name: Debug █ The demo with HA off
+  ansible.builtin.debug:
+    msg: "{{ ha_engine_demo_tools_screen.text }}"
+  when: lookup('ansible.builtin.env', 'HA_ENGINE_DEMO_COLOR') != '1'
+  run_once: true

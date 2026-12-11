@@ -11,6 +11,7 @@ A step-by-step demonstration, on a live HA cluster, of what the
 | `after` of a group entry: precondition and position in the group | 1, 3 |
 | Constraints between groups (`order`, `colocations`, `locations`) | 4 |
 | `after` and `start_after` chain the restarts of services | 5, 6, 7 |
+| With HA off, the same roles work unchanged: `ha_engine` registers nothing, the handler restarts with systemd, and nothing chains the restarts | 10, 11 |
 
 Each step is a playbook. Each one prints what it did and checks the
 result against what it should show; the restart steps report which
@@ -30,6 +31,7 @@ roles/ha_engine_demo_<name>/
                            # 2. install the unit
                            # 3. include ha_engine                       (register the resources)
                            # 4. write the configuration, notify: Restart service hae-demo-<name>
+                           # 5. HA off: start and enable the service   (bb_start_services: true)
 ```
 
 Together they build this cluster configuration:
@@ -56,7 +58,8 @@ virtual IP of a real service.
 ## Prerequisites
 
 - A running HA cluster of at least 2 nodes, in the inventory group
-  `ha_management`, after the HA bootstrap.
+  `ha_management`, after the HA bootstrap. Steps 10 and 11 (HA off) run
+  without it, on any node.
 - The `bluebanquise.infrastructure` collection, with the `ha_engine` role.
 - Pacemaker node names equal to the inventory host names (otherwise set
   `ha_engine_demo_web_preferred_node`).
@@ -79,12 +82,16 @@ cd /etc/bluebanquise
 ansible-playbook /path/to/demo/01-after-precondition.yml
 ansible-playbook /path/to/demo/02-create-group.yml
 ...
+ansible-playbook /path/to/demo/07-restart-web.yml
+ansible-playbook /path/to/demo/99-cleanup.yml        # before the HA off steps
+ansible-playbook /path/to/demo/10-no-ha-deploy.yml
+ansible-playbook /path/to/demo/11-no-ha-restart-db.yml
 ansible-playbook /path/to/demo/99-cleanup.yml
 ```
 
 `all.yml` runs steps 1 to 7 in a row, and `status.yml` shows the demo at
-any time, as a schema drawn from the live cluster (steps 2, 3 and 4 print
-it too):
+any time, in the mode it runs in. With HA (steps 1 to 7), it draws a
+schema from the live cluster (steps 2, 3 and 4 print it too):
 
 ```
 ┌─ hae-demo-backend ───────────────────────────────────────────────────────┐
@@ -108,12 +115,21 @@ The members are listed in the start order of their group, with the node
 pacemaker runs them on (`crm_resource --locate`) and the start time of
 their unit (systemd): after a restart step, the restarted services show a
 new start time. The orders, colocation and location come from the CIB: a
-constraint not created yet is not drawn. The schema is a multi-line
-message: it needs a YAML output, as set by the `ansible.cfg` of
-BlueBanquise (`stdout_callback = yaml`), or
-`ANSIBLE_CALLBACK_RESULT_FORMAT=yaml`.
+constraint not created yet is not drawn.
 
-The playbooks set `bb_start_services: false` and
+The callback in `callback_plugins/` prints the schema in color, in a
+terminal: the restarted services, their `↻` mark and the Mandatory order
+that carried a restart in bold vermilion, `●` running in green, what is
+stopped or not created and the Optional order in grey, the colocation in
+yellow. Ansible loads it from the directory of the playbooks, with nothing
+to enable: copy `callback_plugins/` with them. It follows the color
+setting of Ansible (no colors when the output is not a terminal, or with
+`ANSIBLE_NOCOLOR=1` or `NO_COLOR=1`). Without it, the playbooks print the
+same schema without colors, as a multi-line message: this needs a YAML
+output, as set by the `ansible.cfg` of BlueBanquise
+(`stdout_callback = yaml`), or `ANSIBLE_CALLBACK_RESULT_FORMAT=yaml`.
+
+Steps 1 to 7 set `bb_start_services: false` and
 `bb_ha_start_services: true`, as the HA playbook does after the HA
 bootstrap: `ha_engine` registers the resources, and the generic handler
 restarts services through pacemaker, never through systemd.
@@ -275,7 +291,7 @@ Last restart step: Step 5 | Restart hae-demo-db with the generic handler (2026-1
 
 `↻ handler` is the service the generic handler of the role restarted,
 `↻ pacemaker` the services pacemaker restarted with it. The step saves
-this result in `/etc/hae-demo/last-restart.json` on the first HA node,
+this result in `/etc/hae-demo/last-restart.json` on the first node,
 and `status.yml` marks the same services afterwards, as long as they run
 from that restart: a service restarted again since, by anything, loses
 its mark.
@@ -283,8 +299,72 @@ its mark.
 Running step 2, 3 or 4 again after a restart step writes the initial
 configuration back, so the handler restarts that service again.
 
+## HA off
+
+Steps 10 and 11 run the same five roles, with no change to their code,
+as on a cluster without HA: `bb_ha_start_services: false`,
+`bb_start_services: true`. They run on the first node of
+`ha_management` only (`mgt1`), as one node of a cluster without HA. For
+other nodes, pass `-e ha_engine_demo_hosts=<group or hosts>` to them; with
+several, each node runs every service. `status.yml` and `99-cleanup.yml`
+run on every HA node, which covers `mgt1`; pass them the same
+`ha_engine_demo_hosts` if the HA off steps ran elsewhere.
+
+Pacemaker and systemd must not both run the demo: the HA off steps refuse
+to run while pacemaker holds `hae-demo-*` resources, and the HA steps
+refuse to run while the units are enabled in systemd. Run
+`99-cleanup.yml` between the two.
+
+### 10. The same roles without HA — `10-no-ha-deploy.yml`
+
+The five roles run, `ha_engine_demo_cache` first:
+
+- `ha_engine` registers nothing: pacemaker holds no `hae-demo-*` resource
+  afterwards, and the step checks it;
+- `after` is not checked: the cache role runs before the owner of its
+  group, which step 1 refused, since there is no group to join;
+- each role starts and enables its own service with systemd, as SMC roles
+  do when `bb_start_services` is true.
+
+### 11. The handler restarts with systemd — `11-no-ha-restart-db.yml`
+
+As in step 5, `ha_engine_demo_backend` runs again with a new configuration
+revision, and its changed file notifies the same generic handler,
+`Restart service hae-demo-db`. With HA off, the handler runs
+`systemctl restart hae-demo-db` on the node, and nothing else restarts:
+
+| Step | Restarted |
+|---|---|
+| 5 (HA) | db, by `pcs resource restart` once for the cluster; cache (after db) and web (Mandatory) by pacemaker |
+| 11 (HA off) | db, by `systemctl restart` on the node; nothing else: no group, no order |
+
+`status.yml` shows the systemd view in this mode:
+
+```
+HA off: systemd runs the demo services on mgt1
+pacemaker: no hae-demo resource, ha_engine registered nothing
+
+Last restart step: Step 11 | HA off - restart hae-demo-db with the generic handler (2026-12-11 10:28:52)
+  restarted: hae-demo-db
+
+┌─ systemd ─────────────────────────────────────┐
+│ unit              mgt1                        │
+│ hae-demo-db       ● since 10:28:50  ↻ handler │
+│ hae-demo-cache    ● since 10:21:12            │
+│ hae-demo-proxy    ● since 10:21:12            │
+│ hae-demo-web      ● since 10:21:13            │
+│ hae-demo-report   ● since 10:21:13            │
+└───────────────────────────────────────────────┘
+```
+
+`status.yml` picks the view from the cluster: the schema when pacemaker
+holds the demo groups, or when nothing runs the demo yet; the systemd view
+when the demo units are enabled in systemd (only the HA off steps enable
+them), or when pacemaker is not running.
+
 ## Cleanup — `99-cleanup.yml`
 
 Deletes the `hae-demo-*` groups (pacemaker deletes their resources and
-constraints with them), the units and `/etc/hae-demo`. Run it before
-step 1 to start the demo again.
+constraints with them), stops and disables the units, then removes them
+and `/etc/hae-demo`. Works in both modes, and without pacemaker. Run it
+before step 1 to start the demo again, and between steps 7 and 10.

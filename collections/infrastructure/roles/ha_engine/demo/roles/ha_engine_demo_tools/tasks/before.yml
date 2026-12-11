@@ -4,14 +4,20 @@
 - name: Include_tasks █ Read the state of the demo units before the step
   ansible.builtin.include_tasks: snapshot.yml
 
-- name: Assert █ Every demo service runs on one node
+# HA: pacemaker runs each service on one node. HA off: systemd runs each
+# service on every node of the play.
+- name: Assert █ Every demo service runs where its mode runs it
+  vars:
+    _nodes: "{{ 1 if ha_engine_demo_tools_ha | bool else ansible_play_hosts | length }}"
   ansible.builtin.assert:
     that:
-      - ha_engine_demo_tools_where[item] | length == 1
+      - ha_engine_demo_tools_where[item] | length == _nodes | int
     fail_msg: >-
-      {{ item }} runs on {{ ha_engine_demo_tools_where[item] | to_json }}: the restart steps
-      need the whole demo deployed, run 02-create-group.yml, 03-extend-group.yml
-      and 04-constraints.yml first.
+      {{ item }} runs on {{ ha_engine_demo_tools_where[item] | to_json }}, not on
+      {{ 'one node' if ha_engine_demo_tools_ha | bool else 'every node' }}: the restart
+      steps need the whole demo deployed, run
+      {{ '02-create-group.yml, 03-extend-group.yml and 04-constraints.yml'
+         if ha_engine_demo_tools_ha | bool else '10-no-ha-deploy.yml' }} first.
     quiet: true
   loop: "{{ ha_engine_demo_tools_units }}"
   run_once: true

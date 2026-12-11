@@ -1,0 +1,60 @@
+---
+# Step 11 - HA off: the generic handler restarts the service with systemd,
+# and nothing chains the restarts.
+#
+# ha_engine_demo_backend runs again with a new configuration revision, as in
+# step 5, with no change to its code. Its changed file notifies the same
+# generic handler, "Restart service hae-demo-db". With HA off, the handler
+# runs systemctl restart hae-demo-db on the node. There is no group nor
+# order: the cache and the web, restarted with the database in step 5, are
+# not restarted.
+#
+#   step 5 (HA)      db (handler), cache (after db), web (Mandatory)
+#   step 11 (HA off) db (handler), on the node; nothing else
+#
+# Same node as step 10: the first HA node (mgt1), or -e ha_engine_demo_hosts=...
+- name: Step 11 | HA off - restart hae-demo-db with the generic handler
+  hosts: "{{ ha_engine_demo_hosts | default('ha_management[0]') }}"
+  gather_facts: false
+  become: true
+  vars:
+    # As on a cluster without HA: each role owns its service.
+    bb_start_services: true
+    bb_ha_start_services: false
+  tasks:
+    - name: Include_role █ Check the demo runs with HA off
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: preflight_no_ha
+
+    - name: Include_role █ Record the demo units before the step
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: before
+
+    - name: Include_role █ Run ha_engine_demo_backend with a new configuration revision
+      ansible.builtin.include_role:
+        name: ha_engine_demo_backend
+      vars:
+        ha_engine_demo_backend_revision: "{{ ha_engine_demo_tools_revision }}"
+
+    - name: Meta █ Run the generic restart handler now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Include_role █ Compare the demo units with their state before the step
+      ansible.builtin.include_role:
+        name: ha_engine_demo_tools
+        tasks_from: after
+      vars:
+        ha_engine_demo_tools_expected: [hae-demo-db]
+        ha_engine_demo_tools_handler: hae-demo-db
+
+    - name: Assert █ The handler restarted hae-demo-db once on each node of the play
+      ansible.builtin.assert:
+        that:
+          - ha_engine_demo_tools_restarted_sigs | length == ansible_play_hosts | length
+        fail_msg: >-
+          hae-demo-db restarted as {{ ha_engine_demo_tools_restarted_sigs | to_json }},
+          expected once on each node: {{ ansible_play_hosts | to_json }}.
+        success_msg: hae-demo-db restarted once on each node.
+      run_once: true  # noqa: run-once[task]

@@ -34,3 +34,12 @@
     group: root
     mode: "0644"
   notify: Restart service hae-demo-proxy
+
+# HA off (bb_start_services: true), the role owns its service, as SMC roles
+# do. In HA (bb_start_services: false), pacemaker starts it, on one node.
+- name: Service █ Start and enable hae-demo-proxy
+  ansible.builtin.service:
+    name: hae-demo-proxy
+    state: started
+    enabled: true
+  when: bb_start_services | default(true) | bool

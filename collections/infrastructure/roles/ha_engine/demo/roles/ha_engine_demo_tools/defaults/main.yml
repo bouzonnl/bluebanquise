@@ -35,6 +35,11 @@ ha_engine_demo_tools_unit: ""
 # marked "↻ handler" on the schema, the other restarted units "↻ pacemaker".
 # ha_engine_demo_tools_handler: hae-demo-db
 
-# Result of the last restart step, on the first node of the cluster group:
-# written by tasks_from: after, read by tasks_from: show.
+# Result of the last restart step, on the first node of the play: written
+# by tasks_from: after, read by tasks_from: show and show_no_ha.
 ha_engine_demo_tools_last_file: /etc/hae-demo/last-restart.json
+ha_engine_demo_tools_record_host: "{{ ansible_play_hosts_all[0] }}"
+
+# Mode of the demo: HA (pacemaker owns the services, steps 1 to 7) or HA off
+# (systemd owns them, steps 10 and 11). tasks_from: status detects it.
+ha_engine_demo_tools_ha: "{{ bb_ha_start_services | default(false) | bool }}"

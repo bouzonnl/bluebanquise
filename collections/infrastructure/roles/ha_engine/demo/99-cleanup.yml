@@ -1,9 +1,12 @@
 ---
-# Remove everything the demo created: the hae-demo-* groups (with their
-# resources and constraints), units and configuration files. Nothing else
-# is touched. Run it before step 1 to start again.
+# Remove everything the demo created, in both modes: the hae-demo-* groups
+# (with their resources and constraints), the units (stopped and disabled)
+# and configuration files. Nothing else is touched. Run it before step 1 to
+# start again, and between the HA steps and the HA off steps.
+# Runs on every HA node, which covers the node of the HA off steps; if they
+# ran on other nodes, pass them: -e ha_engine_demo_hosts=...
 - name: Cleanup | Remove the ha_engine demo
-  hosts: ha_management
+  hosts: "{{ ha_engine_demo_hosts | default('ha_management') }}"
   gather_facts: false
   become: true
   tasks:

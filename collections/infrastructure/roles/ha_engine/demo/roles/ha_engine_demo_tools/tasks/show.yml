@@ -54,34 +54,29 @@
   run_once: true
 
 # Written by after.yml at the end of each restart step.
-- name: Slurp █ Read the result of the last restart step
-  ansible.builtin.slurp:
-    src: "{{ ha_engine_demo_tools_last_file }}"
-  register: ha_engine_demo_tools_last_raw
-  failed_when: false
-  delegate_to: "{{ groups[ha_engine_demo_tools_cluster_group][0] }}"
-  run_once: true
+- name: Include_tasks █ Read the units restarted by the last restart step
+  ansible.builtin.include_tasks: last.yml
 
-# A unit keeps its mark while it runs from that restart: same node, same
-# start time. Restarted again since, by anything, it loses it.
-- name: Set_fact █ Find the units still running from the last restart step
-  vars:
-    _all: "{{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}"
-    _last: >-
-      {{ (ha_engine_demo_tools_last_raw.content | b64decode | from_json)
-         if ha_engine_demo_tools_last_raw.content is defined else {} }}
-  ansible.builtin.set_fact:
-    ha_engine_demo_tools_last: "{{ _last }}"
-    ha_engine_demo_tools_marked: >-
-      {{ _all | selectattr('active') | selectattr('sig', 'in', _last.sigs | default([]))
-         | map(attribute='unit') | unique | list }}
-  run_once: true
-
-- name: Debug █ Schema of the demo
+# Printed in color by the callback of the demo (callback_plugins/), which
+# also highlights the restarted units (hot) and, when the frontend restarted
+# with the backend, the Mandatory order that carried the restart (chain).
+- name: Set_fact █ Draw the schema of the demo
   vars:
     ha_engine_demo_tools_cons: "{{ ha_engine_demo_tools_constraints_raw.stdout_lines }}"
     ha_engine_demo_tools_all_states: >-
       {{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_screen:
+      text: "{{ lookup('ansible.builtin.template', 'status.j2') }}"
+      hot: "{{ ha_engine_demo_tools_marked }}"
+      chain: >-
+        {{ 'hae-demo-web' in ha_engine_demo_tools_marked
+           and ha_engine_demo_tools_last.handler | default('') != 'hae-demo-web' }}
+  run_once: true
+
+# Without the callback (callback_plugins/ not copied with the playbooks).
+- name: Debug █ Schema of the demo
   ansible.builtin.debug:
-    msg: "{{ lookup('ansible.builtin.template', 'status.j2') }}"
+    msg: "{{ ha_engine_demo_tools_screen.text }}"
+  when: lookup('ansible.builtin.env', 'HA_ENGINE_DEMO_COLOR') != '1'
   run_once: true

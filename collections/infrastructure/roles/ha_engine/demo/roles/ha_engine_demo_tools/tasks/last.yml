@@ -1,0 +1,27 @@
+---
+# Read the result of the last restart step (written by after.yml), and find
+# the units still running from that restart: same node, same start time.
+# Restarted again since, by anything, a unit is no longer marked.
+# Needs the snapshot of the units (snapshot.yml) on every host of the play.
+- name: Slurp █ Read the result of the last restart step
+  ansible.builtin.slurp:
+    src: "{{ ha_engine_demo_tools_last_file }}"
+  register: ha_engine_demo_tools_last_raw
+  failed_when: false
+  delegate_to: "{{ ha_engine_demo_tools_record_host }}"
+  run_once: true
+
+- name: Set_fact █ Find the units still running from the last restart step
+  vars:
+    _all: "{{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}"
+    _last: >-
+      {{ (ha_engine_demo_tools_last_raw.content | b64decode | from_json)
+         if ha_engine_demo_tools_last_raw.content is defined else {} }}
+    _sigs: >-
+      {{ _all | selectattr('active') | map(attribute='sig')
+         | select('in', _last.sigs | default([])) | list }}
+  ansible.builtin.set_fact:
+    ha_engine_demo_tools_last: "{{ _last }}"
+    ha_engine_demo_tools_marked_sigs: "{{ _sigs }}"
+    ha_engine_demo_tools_marked: "{{ _sigs | map('regex_replace', '@.*$', '') | unique | list }}"
+  run_once: true
