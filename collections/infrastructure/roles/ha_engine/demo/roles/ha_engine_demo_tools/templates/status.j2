@@ -163,6 +163,34 @@
 {%- for i in range([ns.lf | length, ns.lr | length] | max) -%}
 {%-   set ns.out = ns.out + ['%-*s' | format(front_w + gap, '  ' ~ (ns.lf[i] | default(''))) ~ '  ' ~ (ns.lr[i] | default(''))] -%}
 {%- endfor -%}
+{#- Every constraint of the CIB on a demo resource, as the pcs command that
+    creates it. Attributes absent from the CIB take their pacemaker default
+    (start actions, kind Mandatory). -#}
+{%- set ns2 = namespace(rows=[]) -%}
+{%- for line in cons | select('search', '<rsc_') | select('search', 'hae-demo') -%}
+{%-   set a = dict(line | regex_findall('([a-z-]+)="([^"]*)"')) -%}
+{%-   if line is search('<rsc_order ') -%}
+{%-     set cmd = 'order ' ~ a['first-action'] | default('start') ~ ' ' ~ a.first ~ ' then '
+                 ~ a['then-action'] | default('start') ~ ' ' ~ a.then
+                 ~ ' kind=' ~ a.kind | default('Mandatory')
+                 ~ ((' symmetrical=' ~ a.symmetrical) if a.symmetrical is defined else '') -%}
+{%-   elif line is search('<rsc_colocation ') -%}
+{%-     set cmd = 'colocation add ' ~ a.rsc ~ ' with ' ~ a['with-rsc'] ~ ' ' ~ a.score | default('INFINITY') -%}
+{%-   elif line is search('<rsc_location ') and a.node is defined -%}
+{%-     set cmd = 'location ' ~ a.rsc ~ ' ' ~ ('avoids ' if a.score | default('0') is search('^-') else 'prefers ')
+                 ~ a.node ~ '=' ~ a.score | default('INFINITY') | regex_replace('^-', '') -%}
+{%-   else -%}
+{%-     set cmd = line | trim -%}
+{%-   endif -%}
+{%-   set ns2.rows = ns2.rows + [['pcs constraint ' ~ cmd, 'id=' ~ a.id | default('?')]] -%}
+{%- endfor -%}
+{%- set cw = (ns2.rows | map('first') | map('length') | list + [0]) | max -%}
+{%- set ns.out = ns.out + ['', 'Pacemaker constraints of the demo (from the CIB, as pcs commands):'] -%}
+{%- for r in ns2.rows -%}
+{%-   set ns.out = ns.out + ['  %-*s   %s' | format(cw, r[0], r[1])] -%}
+{%- else -%}
+{%-   set ns.out = ns.out + ['  (none)'] -%}
+{%- endfor -%}
 {%- set ns.out = ns.out + ['', '● running   ○ stopped   │ Mandatory order   ┆ Optional order   since: start time of the unit (systemd)'] -%}
 {%- if last -%}
 {%-   set ns.out = ns.out + ['↻ handler    restarted by the generic handler of its role, in the last restart step',

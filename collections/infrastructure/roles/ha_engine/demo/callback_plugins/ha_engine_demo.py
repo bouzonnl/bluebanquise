@@ -2,8 +2,8 @@
 
 The demo tasks (tasks_from: show and show_no_ha of ha_engine_demo_tools)
 render a screen as plain text and keep it in the fact
-ha_engine_demo_tools_screen: {text, hot, chain}. This callback prints it,
-with colors:
+ha_engine_demo_tools_screen: {title, text, hot, chain}. This callback
+prints it between a banner with its title and a closing rule, with colors:
 
     restarted services and their mark ↻   bold vermilion
     ● running                            green
@@ -54,16 +54,23 @@ TOKENS = re.compile(
     r"|(?P<off>○ stopped|○|\(not created\)|\(no order between the groups\))"
     r"|(?P<coloc>-INFINITY)"
     r"|(?P<optional>┆|Optional)"
-    r"|(?P<title>Last restart step:)",
+    r"|(?P<title>Last restart step:|Pacemaker constraints of the demo)",
     re.MULTILINE,
 )
 
 # Group title in the top border of a box: "┌─ hae-demo-backend ─...".
 TITLE = re.compile(r"(┌─ )(\S+)")
 
+# Constraints listed under the schema: "  pcs constraint ...   id=...".
+CONSTRAINT = re.compile(r"^  pcs constraint ")
+CONSTRAINT_TOKENS = re.compile(r"(?P<coloc>-INFINITY)|(?P<off>kind=Optional|id=\S+$)")
+
 # Lines of the order arrows, between the backend and the other groups:
 # their first character is the Mandatory order.
 ARROW = re.compile(r"^( +)([│▼])")
+
+
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def paint(text, code):
@@ -86,12 +93,23 @@ class CallbackModule(CallbackBase):
         if not isinstance(screen, dict) or not screen.get("text"):
             return
         text = screen["text"]
-        if ansible_color.ANSIBLE_COLOR and not os.environ.get("NO_COLOR"):
+        colors = ansible_color.ANSIBLE_COLOR and not os.environ.get("NO_COLOR")
+        if colors:
             chain = screen.get("chain")
             if not isinstance(chain, bool):
                 chain = str(chain).strip().lower() in ("true", "yes", "1")
             text = self._colorize(text, set(screen.get("hot") or []), chain)
-        self._display.display(text)
+        # Framed, to stand out from the task logs: a banner with the title
+        # of the screen, then a closing rule, the width of the terminal.
+        text = text.strip("\n")
+        longest = max(len(ANSI.sub("", line)) for line in text.split("\n"))
+        width = max(40, longest, min(getattr(self._display, "columns", 80) or 80, 160))
+        top = "━━━ ha_engine demo ┃ %s " % (screen.get("title") or "status")
+        top = top + "━" * max(3, width - len(top))
+        bottom = "━" * width
+        if colors:
+            top, bottom = paint(top, BOLD), paint(bottom, BOLD)
+        self._display.display("\n".join(["", top, "", text, "", bottom, ""]))
 
     @staticmethod
     def _colorize(text, hot, chain):
@@ -115,7 +133,11 @@ class CallbackModule(CallbackBase):
         lines = []
         for line in text.split("\n"):
             arrow = ARROW.match(line) if chain else None
-            if "┌─ " in line:
+            if CONSTRAINT.match(line):
+                # Group names here, never hot: hae-demo-report is a unit too.
+                line = CONSTRAINT_TOKENS.sub(
+                    lambda m: paint(m.group(0), COLOC if m.group("coloc") else OFF), line)
+            elif "┌─ " in line:
                 # Top borders hold the group titles only; a title can be
                 # a unit name too (hae-demo-report): bold, never hot.
                 line = TITLE.sub(lambda m: m.group(1) + paint(m.group(2), BOLD), line)

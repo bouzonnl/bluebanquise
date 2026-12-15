@@ -94,6 +94,8 @@ any time, in the mode it runs in. With HA (steps 1 to 7), it draws a
 schema from the live cluster (steps 2, 3 and 4 print it too):
 
 ```
+━━━ ha_engine demo ┃ Status | ha_engine demo ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 ┌─ hae-demo-backend ───────────────────────────────────────────────────────┐
 │ 1 vip-hae-demo            ● mgt1                  ha_engine_demo_backend │
 │ 2 service-hae-demo-proxy  ● mgt1  since 14:49:12  ha_engine_demo_proxy   │
@@ -109,23 +111,38 @@ schema from the live cluster (steps 2, 3 and 4 print it too):
 │ ha_engine_demo_web      │                 │ ha_engine_demo_report   │
 └─────────────────────────┘                 └─────────────────────────┘
   prefers mgt2 (100)                          never with hae-demo-frontend
+
+Pacemaker constraints of the demo (from the CIB, as pcs commands):
+  pcs constraint order start hae-demo-backend then start hae-demo-frontend kind=Mandatory   id=order-hae-demo-backend-hae-demo-frontend-mandatory
+  pcs constraint order start hae-demo-backend then start hae-demo-report kind=Optional      id=order-hae-demo-backend-hae-demo-report-Optional
+  pcs constraint colocation add hae-demo-report with hae-demo-frontend -INFINITY            id=colocation-hae-demo-report-hae-demo-frontend--INFINITY
+  pcs constraint location hae-demo-frontend prefers mgt2=100                                id=location-hae-demo-frontend-mgt2-100
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
 The members are listed in the start order of their group, with the node
 pacemaker runs them on (`crm_resource --locate`) and the start time of
 their unit (systemd): after a restart step, the restarted services show a
 new start time. The orders, colocation and location come from the CIB: a
-constraint not created yet is not drawn.
+constraint not created yet is not drawn. Under the schema, every
+constraint of the CIB that involves a `hae-demo` resource is listed as
+the `pcs constraint` command that would create it, with its id: what
+`ha_engine` generated from the `constraints` of the groups (step 4).
 
-The callback in `callback_plugins/` prints the schema in color, in a
+The callback in `callback_plugins/` frames each schema between a banner
+`━━━ ha_engine demo ┃ <play> ━━━` and a closing rule, with blank lines
+around, so that it stands out from the task lines of Ansible. It also
+prints the schema in color, in a
 terminal: the restarted services, their `↻` mark and the Mandatory order
 that carried a restart in bold vermilion, `●` running in green, what is
 stopped or not created and the Optional order in grey, the colocation in
-yellow. Ansible loads it from the directory of the playbooks, with nothing
+yellow (`-INFINITY` in the constraint list too), the constraint ids in
+grey. Ansible loads it from the directory of the playbooks, with nothing
 to enable: copy `callback_plugins/` with them. It follows the color
 setting of Ansible (no colors when the output is not a terminal, or with
 `ANSIBLE_NOCOLOR=1` or `NO_COLOR=1`). Without it, the playbooks print the
-same schema without colors, as a multi-line message: this needs a YAML
+same schema without colors nor banner, as a multi-line message: this needs a YAML
 output, as set by the `ansible.cfg` of BlueBanquise
 (`stdout_callback = yaml`), or `ANSIBLE_CALLBACK_RESULT_FORMAT=yaml`.
 

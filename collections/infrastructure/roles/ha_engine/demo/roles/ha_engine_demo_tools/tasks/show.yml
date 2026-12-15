@@ -67,6 +67,7 @@
       {{ ansible_play_hosts | map('extract', hostvars, 'ha_engine_demo_tools_state') | flatten }}
   ansible.builtin.set_fact:
     ha_engine_demo_tools_screen:
+      title: "{{ ansible_play_name }}"
       text: "{{ lookup('ansible.builtin.template', 'status.j2') }}"
       hot: "{{ ha_engine_demo_tools_marked }}"
       chain: >-
